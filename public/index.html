@@ -295,12 +295,19 @@
 
   <script>
     // =========================================================================
-    // NASTAVENÍ SUPABASE (ZDE VLOŽ SVÉ ÚDAJE ZE SUPABASE PROJECT SETTINGS -> API)
+    // NASTAVENÍ SUPABASE
     // =========================================================================
     const SUPABASE_URL = 'https://vqrypafqzjlhtdidazpp.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
-    const supabaseClient = window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: window.localStorage
+      }
+    });
 
     let currentUser = null;
     let authMode = 'login';
@@ -311,30 +318,6 @@
     let selectedColor = '#38bdf8';
     let activeAssignAppId = null;
 
-    window.addEventListener('DOMContentLoaded', async () => {
-      if (!SUPABASE_URL.startsWith('https://') || !SUPABASE_URL.includes('.supabase.co')) {
-        showToast('Chyba konfigurace: Zkontroluj SUPABASE_URL v souboru index.html (musí končit .supabase.co).', 'error');
-        return;
-      }
-
-      const { data: { session } } = await supabaseClient.auth.getSession();
-      if (session?.user) {
-        await initAuthenticatedUser(session.user);
-      }
-
-      supabaseClient.auth.onAuthStateChange(async (_event, session) => {
-        if (session?.user) {
-          if (!currentUser || currentUser.id !== session.user.id) {
-            await initAuthenticatedUser(session.user);
-          }
-        } else {
-          currentUser = null;
-          document.getElementById('app-screen').classList.add('hidden');
-          document.getElementById('auth-screen').classList.remove('hidden');
-        }
-      });
-    });
-
     async function initAuthenticatedUser(user) {
       currentUser = user;
       document.getElementById('auth-screen').classList.add('hidden');
@@ -343,6 +326,12 @@
       const displayName = user.user_metadata?.username || user.email.split('@')[0];
       document.getElementById('user-display-name').textContent = displayName;
       document.getElementById('user-display-email').textContent = user.email;
+
+      const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
+      if (savedSteamUrl) {
+        document.getElementById('steam-url-input').value = savedSteamUrl;
+        document.getElementById('steam-url-input-mobile').value = savedSteamUrl;
+      }
 
       await loadUserData();
     }
@@ -412,15 +401,16 @@
     }
 
     async function loadUserData() {
+      if (!currentUser) return;
       document.getElementById('loading-state').classList.remove('hidden');
       document.getElementById('games-grid').classList.add('hidden');
       document.getElementById('empty-state').classList.add('hidden');
 
       try {
         const [gamesRes, listsRes, itemsRes] = await Promise.all([
-          supabaseClient.from('user_games').select('*').order('playtime_hours', { ascending: false }),
-          supabaseClient.from('custom_lists').select('*').order('created_at', { ascending: true }),
-          supabaseClient.from('list_items').select('list_id, app_id')
+          supabaseClient.from('user_games').select('*').eq('user_id', currentUser.id).order('playtime_hours', { ascending: false }),
+          supabaseClient.from('custom_lists').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: true }),
+          supabaseClient.from('list_items').select('list_id, app_id').eq('user_id', currentUser.id)
         ]);
 
         if (gamesRes.error) throw gamesRes.error;
@@ -450,6 +440,10 @@
       if (!profileUrl) {
         showToast('Zadej prosím odkaz na svůj Steam profil.', 'error');
         return;
+      }
+
+      if (currentUser) {
+        localStorage.setItem(`steam_url_${currentUser.id}`, profileUrl);
       }
 
       const btn = document.getElementById('import-btn');
@@ -819,6 +813,35 @@
         setTimeout(() => toast.remove(), 300);
       }, 3500);
     }
+
+    // =========================================================================
+    // SPUŠTĚNÍ A UDRŽENÍ PŘIHLÁŠENÍ PO REFRESHU
+    // =========================================================================
+    async function initAuth() {
+      if (!SUPABASE_URL.startsWith('https://') || !SUPABASE_URL.includes('.supabase.co')) {
+        showToast('Chyba konfigurace: Zkontroluj SUPABASE_URL v souboru index.html (musí končit .supabase.co).', 'error');
+        return;
+      }
+
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session?.user) {
+        await initAuthenticatedUser(session.user);
+      }
+
+      supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+        if (session?.user) {
+          if (!currentUser || currentUser.id !== session.user.id) {
+            await initAuthenticatedUser(session.user);
+          }
+        } else {
+          currentUser = null;
+          document.getElementById('app-screen').classList.add('hidden');
+          document.getElementById('auth-screen').classList.remove('hidden');
+        }
+      });
+    }
+
+    initAuth();
   </script>
 </body>
 </html>
