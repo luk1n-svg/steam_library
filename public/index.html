@@ -46,7 +46,7 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- 1. AUTH OBRAZOVKA (výchozí hidden, aby po F5 neproblikávala před načtením session) -->
-  <div id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
     <div class="absolute top-[-10%] left-[-10%] w-96 h-96 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
     <div class="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
@@ -81,7 +81,7 @@
 
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">E-mail</label>
-          <input type="email" id="auth-email" required placeholder="hrac@email.cz"
+          <input type="email" id="auth-email" required placeholder="Email" name="email" autocomplete="username"
             class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 transition" />
         </div>
 
@@ -301,14 +301,12 @@
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-        storageKey: 'steamvault-auth-token',
-        storage: window.localStorage
-      }
-    });
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true
+  }
+});
 
     let currentUser = null;
     let authMode = 'login';
