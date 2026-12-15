@@ -2,7 +2,9 @@
   "name": "steamlibrary",
   "main": "worker.js",
   "compatibility_date": "2025-12-01",
-  "keep_vars": true,
+  "vars": {
+    "STEAM_API_KEY": "C5FC13CD726FE41349DCF79042D5BAEE"
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
