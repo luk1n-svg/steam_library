@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SteamVault – Tvá Steam knihovna &amp; Platinové trofeje</title>
+  <title>SteamVault</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,8 +45,8 @@
 
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- 1. AUTH OBRAZOVKA -->
-  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+  <!-- 1. AUTH OBRAZOVKA (výchozí hidden, aby po F5 neproblikávala před načtením session) -->
+  <div id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
     <div class="absolute top-[-10%] left-[-10%] w-96 h-96 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
     <div class="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
@@ -305,6 +305,7 @@
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storageKey: 'steamvault-auth-token',
         storage: window.localStorage
       }
     });
@@ -317,6 +318,12 @@
     let activeFilter = 'all';
     let selectedColor = '#38bdf8';
     let activeAssignAppId = null;
+
+    function showAuthScreen() {
+      currentUser = null;
+      document.getElementById('app-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+    }
 
     async function initAuthenticatedUser(user) {
       currentUser = user;
@@ -397,6 +404,7 @@
       userGames = [];
       customLists = [];
       listItems = [];
+      showAuthScreen();
       showToast('Byl jsi odhlášen.', 'info');
     }
 
@@ -817,31 +825,32 @@
     // =========================================================================
     // SPUŠTĚNÍ A UDRŽENÍ PŘIHLÁŠENÍ PO REFRESHU
     // =========================================================================
-    async function initAuth() {
+    supabaseClient.auth.onAuthStateChange(async (event, session) => {
+      if (session && session.user) {
+        if (!currentUser || currentUser.id !== session.user.id) {
+          await initAuthenticatedUser(session.user);
+        }
+      } else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
+        showAuthScreen();
+      }
+    });
+
+    (async function initAuth() {
       if (!SUPABASE_URL.startsWith('https://') || !SUPABASE_URL.includes('.supabase.co')) {
         showToast('Chyba konfigurace: Zkontroluj SUPABASE_URL v souboru index.html (musí končit .supabase.co).', 'error');
+        showAuthScreen();
         return;
       }
 
       const { data: { session } } = await supabaseClient.auth.getSession();
-      if (session?.user) {
-        await initAuthenticatedUser(session.user);
-      }
-
-      supabaseClient.auth.onAuthStateChange(async (_event, session) => {
-        if (session?.user) {
-          if (!currentUser || currentUser.id !== session.user.id) {
-            await initAuthenticatedUser(session.user);
-          }
-        } else {
-          currentUser = null;
-          document.getElementById('app-screen').classList.add('hidden');
-          document.getElementById('auth-screen').classList.remove('hidden');
+      if (session && session.user) {
+        if (!currentUser) {
+          await initAuthenticatedUser(session.user);
         }
-      });
-    }
-
-    initAuth();
+      } else {
+        showAuthScreen();
+      }
+    })();
   </script>
 </body>
 </html>
