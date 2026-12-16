@@ -74,7 +74,7 @@
 
       <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
         <div id="username-field" class="hidden">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Přezdívka (volitelné)</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Přezdívka</label>
           <input type="text" id="auth-username" placeholder="Např. TrophyHunterCZ"
             class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 transition" />
         </div>
@@ -108,7 +108,6 @@
     <header class="sticky top-0 z-30 glass border-b border-steam-border">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <div class="flex items-center gap-4">
-          <!-- KLIKACÍ LOGO PRO NÁVRAT NA HLAVNÍ STRÁNKU -->
           <button type="button" onclick="goHome()" title="Zpět na hlavní stránku"
             class="flex items-center gap-3 text-left group cursor-pointer focus:outline-none">
             <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow group-hover:scale-105 transition-transform">
@@ -119,7 +118,6 @@
             <span class="text-lg font-extrabold tracking-tight text-white group-hover:text-sky-200 transition-colors">Steam<span class="text-sky-400">Vault</span></span>
           </button>
 
-          <!-- NAVIGACE MEZI PODSTRÁNKAMI -->
           <nav class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
             <button id="page-tab-library" onclick="switchPage('library')"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer">
@@ -146,11 +144,18 @@
           </button>
         </form>
 
-        <div class="flex items-center gap-3">
-          <div class="text-right hidden sm:block">
-            <div id="user-display-name" class="text-xs font-semibold text-white">Hráč</div>
-            <div id="user-display-email" class="text-[11px] text-slate-400">hrac@email.cz</div>
-          </div>
+        <!-- PRAVÁ ČÁST: KLIKACÍ PROFIL + ODHLÁŠENÍ -->
+        <div class="flex items-center gap-2.5">
+          <button type="button" onclick="openProfileModal()" title="Otevřít můj profil"
+            class="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl bg-steam-card hover:bg-steam-hover border border-steam-border hover:border-sky-400/50 transition cursor-pointer">
+            <img id="header-avatar" src="https://placehold.co/80x80/182032/38bdf8?text=SV" alt="Avatar"
+              class="w-7 h-7 rounded-lg object-cover border border-sky-400/40 bg-steam-bg" />
+            <div class="text-left hidden sm:block">
+              <div id="user-display-name" class="text-xs font-semibold text-white leading-tight">Hráč</div>
+              <div class="text-[10px] text-sky-400 leading-tight">Můj profil</div>
+            </div>
+          </button>
+
           <button onclick="handleLogout()" title="Odhlásit se"
             class="p-2 rounded-xl bg-steam-card hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-steam-border transition cursor-pointer">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -237,6 +242,7 @@
               <option value="hours">Nejvíce hodin</option>
               <option value="name">Název (A–Z)</option>
               <option value="platinum">Vyplatinované první</option>
+              <option value="rating">Nejvyšší hodnocení</option>
             </select>
           </div>
         </div>
@@ -258,7 +264,7 @@
       </main>
     </div>
 
-    <!-- PODSTRÁNKA: ACHIEVEMENTY / VAULT SEZNAM -->
+    <!-- PODSTRÁNKA: ACHIEVEMENTY -->
     <div id="achievements-view" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -288,7 +294,6 @@
         </div>
       </div>
 
-      <!-- Souhrnné karty -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
           <div class="text-xs text-slate-400">Celkem her</div>
@@ -308,7 +313,6 @@
         </div>
       </div>
 
-      <!-- Přehledná tabulka her -->
       <div class="bg-steam-surface border border-steam-border rounded-2xl overflow-hidden shadow-xl">
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
@@ -325,6 +329,142 @@
           </table>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: UŽIVATELSKÝ PROFIL (BANNER, AVATAR, STATISTIKY, NASTAVENÍ) -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-auto">
+      <!-- Banner -->
+      <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
+        <img id="profile-banner-img" src="" alt="" class="hidden w-full h-full object-cover" />
+        <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
+        <button onclick="closeProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
+      </div>
+
+      <div class="px-6 pb-6 -mt-12 relative">
+        <!-- Avatar + Jméno + Tlačítko upravit -->
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+          <div class="flex items-end gap-4">
+            <img id="profile-avatar-img" src="https://placehold.co/120x120/182032/38bdf8?text=SV" alt="Avatar"
+              class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-steam-surface bg-steam-bg shadow-xl" />
+            <div class="pb-1">
+              <h3 id="profile-username-display" class="text-xl font-extrabold text-white">Hráč</h3>
+              <p id="profile-email-display" class="text-xs text-slate-400">email@domena.cz</p>
+            </div>
+          </div>
+
+          <button type="button" onclick="toggleProfileEdit()" id="profile-edit-toggle-btn"
+            class="px-3.5 py-2 rounded-xl bg-steam-card hover:bg-steam-hover border border-steam-border text-xs font-semibold text-sky-400 transition cursor-pointer self-start sm:self-end">
+            ✏️ Upravit profil
+          </button>
+        </div>
+
+        <!-- Bio -->
+        <p id="profile-bio-display" class="text-xs sm:text-sm text-slate-300 bg-steam-bg/70 border border-steam-border/70 rounded-xl p-3.5 mb-5">
+          Zatím žádné bio. Klikni na „Upravit profil“ a napiš něco o sobě!
+        </p>
+
+        <!-- Formulář úpravy profilu (výchozí skrytý) -->
+        <form id="profile-edit-form" onsubmit="handleSaveProfile(event)" class="hidden bg-steam-bg border border-sky-500/30 rounded-xl p-4 mb-5 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-300 mb-1">Přezdívka (vyhledatelná ostatními)</label>
+              <input type="text" id="edit-profile-username" required
+                class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-300 mb-1">URL profilového obrázku</label>
+              <input type="url" id="edit-profile-avatar" placeholder="https://..."
+                class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-medium text-slate-300 mb-1">URL banneru na pozadí</label>
+            <input type="url" id="edit-profile-banner" placeholder="https://..."
+              class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-medium text-slate-300 mb-1">O mně (Bio)</label>
+            <textarea id="edit-profile-bio" rows="2" placeholder="Co nejraději hraješ, jaké platiny lovíš..."
+              class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-1">
+            <button type="button" onclick="toggleProfileEdit()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">Zrušit</button>
+            <button type="submit" class="px-4 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-lg cursor-pointer">Uložit změny</button>
+          </div>
+        </form>
+
+        <!-- Přehled statistik profilu -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+          <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Her v knihovně</div>
+            <div id="prof-stat-games" class="text-lg font-extrabold text-white mt-0.5">0</div>
+          </div>
+          <div class="bg-steam-bg border border-amber-500/30 rounded-xl p-3">
+            <div class="text-[11px] text-amber-300/80">Platinové trofeje</div>
+            <div id="prof-stat-platinums" class="text-lg font-extrabold text-amber-400 mt-0.5">0</div>
+          </div>
+          <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Průměr dokončení</div>
+            <div id="prof-stat-agcr" class="text-lg font-extrabold text-sky-400 mt-0.5">0 %</div>
+          </div>
+          <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Odehraný čas</div>
+            <div id="prof-stat-hours" class="text-lg font-extrabold text-emerald-400 mt-0.5">0 h</div>
+          </div>
+        </div>
+
+        <!-- Nejlépe hodnocené hry / poznámky -->
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">★ Moje nejlépe hodnocené hry &amp; poznámky</h4>
+          <div id="profile-top-games" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: HODNOCENÍ A POZNÁMKA KE HŘE -->
+  <div id="note-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="note-modal-title" class="text-base font-bold text-white truncate pr-4">Hodnocení a poznámka</h3>
+        <button onclick="closeNoteModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+
+      <form onsubmit="handleSaveGameNote(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Tvoje hodnocení (1–10 ★)</label>
+          <select id="game-rating-input"
+            class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white focus:outline-none focus:border-sky-400">
+            <option value="">Bez hodnocení</option>
+            <option value="10">10 / 10 – Mistrovské dílo</option>
+            <option value="9">9 / 10 – Skvělá hra</option>
+            <option value="8">8 / 10 – Velmi dobrá</option>
+            <option value="7">7 / 10 – Dobrá</option>
+            <option value="6">6 / 10 – Nadprůměrná</option>
+            <option value="5">5 / 10 – Průměr</option>
+            <option value="4">4 / 10 – Slabší</option>
+            <option value="3">3 / 10 – Špatná</option>
+            <option value="2">2 / 10 – Velmi špatná</option>
+            <option value="1">1 / 10 – Odpad</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Osobní poznámka (postup k platině, dojmy...)</label>
+          <textarea id="game-note-input" rows="3" placeholder="Např. Chybí dohrát na nejtěžší obtížnost..."
+            class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeNoteModal()" class="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">Zrušit</button>
+          <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Uložit</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -380,9 +520,6 @@
   </div>
 
   <script>
-    // =========================================================================
-    // NASTAVENÍ SUPABASE
-    // =========================================================================
     const SUPABASE_URL = 'https://vqrypafqzjlhtdidazpp.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
@@ -395,6 +532,7 @@
     });
 
     let currentUser = null;
+    let userProfile = null;
     let authMode = 'login';
     let userGames = [];
     let customLists = [];
@@ -402,6 +540,7 @@
     let activeFilter = 'all';
     let selectedColor = '#38bdf8';
     let activeAssignAppId = null;
+    let activeNoteAppId = null;
 
     function goHome() {
       switchPage('library');
@@ -433,8 +572,49 @@
 
     function showAuthScreen() {
       currentUser = null;
+      userProfile = null;
       document.getElementById('app-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.remove('hidden');
+    }
+
+    async function ensureUserProfile(user) {
+      const defaultName = user.user_metadata?.username || user.email.split('@')[0];
+      const { data, error } = await supabaseClient
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (data) {
+        userProfile = data;
+      } else {
+        const fallbackUsername = `${defaultName}_${user.id.slice(0, 4)}`;
+        const { data: created, error: insErr } = await supabaseClient
+          .from('profiles')
+          .upsert({ id: user.id, username: defaultName }, { onConflict: 'id' })
+          .select()
+          .single();
+
+        if (insErr) {
+          const { data: createdFallback } = await supabaseClient
+            .from('profiles')
+            .upsert({ id: user.id, username: fallbackUsername }, { onConflict: 'id' })
+            .select()
+            .single();
+          userProfile = createdFallback || { id: user.id, username: defaultName, avatar_url: '', banner_url: '', bio: '' };
+        } else {
+          userProfile = created;
+        }
+      }
+
+      updateHeaderProfileUI();
+    }
+
+    function updateHeaderProfileUI() {
+      const name = userProfile?.username || currentUser?.user_metadata?.username || currentUser?.email?.split('@')[0] || 'Hráč';
+      document.getElementById('user-display-name').textContent = name;
+      const avatarEl = document.getElementById('header-avatar');
+      avatarEl.src = userProfile?.avatar_url || `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
     }
 
     async function initAuthenticatedUser(user) {
@@ -442,9 +622,7 @@
       document.getElementById('auth-screen').classList.add('hidden');
       document.getElementById('app-screen').classList.remove('hidden');
 
-      const displayName = user.user_metadata?.username || user.email.split('@')[0];
-      document.getElementById('user-display-name').textContent = displayName;
-      document.getElementById('user-display-email').textContent = user.email;
+      await ensureUserProfile(user);
 
       const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
       if (savedSteamUrl) {
@@ -453,6 +631,166 @@
       }
 
       await loadUserData();
+    }
+
+    // =========================================================================
+    // PROFILOVÝ MODAL & STATISTIKY
+    // =========================================================================
+    function openProfileModal() {
+      if (!currentUser) return;
+      const name = userProfile?.username || currentUser.email.split('@')[0];
+      const avatarUrl = userProfile?.avatar_url || `https://placehold.co/120x120/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
+      const bannerUrl = userProfile?.banner_url || '';
+      const bio = userProfile?.bio || '';
+
+      document.getElementById('profile-username-display').textContent = name;
+      document.getElementById('profile-email-display').textContent = currentUser.email;
+      document.getElementById('profile-avatar-img').src = avatarUrl;
+
+      const bannerImg = document.getElementById('profile-banner-img');
+      if (bannerUrl) {
+        bannerImg.src = bannerUrl;
+        bannerImg.classList.remove('hidden');
+      } else {
+        bannerImg.classList.add('hidden');
+      }
+
+      document.getElementById('profile-bio-display').textContent = bio || 'Zatím žádné bio. Klikni na „Upravit profil“ a napiš něco o sobě!';
+
+      // Předvyplnění editačního formuláře
+      document.getElementById('edit-profile-username').value = name;
+      document.getElementById('edit-profile-avatar').value = userProfile?.avatar_url || '';
+      document.getElementById('edit-profile-banner').value = bannerUrl;
+      document.getElementById('edit-profile-bio').value = bio;
+      document.getElementById('profile-edit-form').classList.add('hidden');
+
+      // Výpočet statistik (včetně AGCR - průměrná míra dokončení rozehraných her s achievementy)
+      const totalGames = userGames.length;
+      const totalPlatinums = userGames.filter(g => g.is_platinum).length;
+      const totalHours = userGames.reduce((sum, g) => sum + Number(g.playtime_hours || 0), 0);
+
+      const startedWithAch = userGames.filter(g => Number(g.achievements_total) > 0 && Number(g.achievements_unlocked) > 0);
+      const avgCompletion = startedWithAch.length > 0
+        ? Math.round(startedWithAch.reduce((sum, g) => sum + (Number(g.achievements_unlocked) / Number(g.achievements_total)) * 100, 0) / startedWithAch.length)
+        : 0;
+
+      document.getElementById('prof-stat-games').textContent = totalGames;
+      document.getElementById('prof-stat-platinums').textContent = totalPlatinums;
+      document.getElementById('prof-stat-agcr').textContent = `${avgCompletion} %`;
+      document.getElementById('prof-stat-hours').textContent = `${totalHours.toFixed(1)} h`;
+
+      // Nejlépe hodnocené hry nebo hry s poznámkou
+      const topGames = [...userGames]
+        .filter(g => g.rating || (g.note && g.note.trim() !== ''))
+        .sort((a, b) => (Number(b.rating || 0) - Number(a.rating || 0)) || (Number(b.playtime_hours) - Number(a.playtime_hours)))
+        .slice(0, 6);
+
+      const topContainer = document.getElementById('profile-top-games');
+      if (topGames.length === 0) {
+        topContainer.innerHTML = '<p class="text-xs text-slate-500 italic">Zatím jsi žádnou hru neohodnotil ani nepřidal poznámku. Klikni u libovolné hry na „★ Poznámka“.</p>';
+      } else {
+        topContainer.innerHTML = topGames.map(g => `
+          <div class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-steam-bg border border-steam-border">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white truncate">${escapeHtml(g.name)}</div>
+              ${g.note ? `<p class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">${escapeHtml(g.note)}</p>` : ''}
+            </div>
+            ${g.rating ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-amber-300 text-xs font-bold">★ ${g.rating}/10</span>` : ''}
+          </div>
+        `).join('');
+      }
+
+      document.getElementById('profile-modal').classList.remove('hidden');
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profile-modal').classList.add('hidden');
+    }
+
+    function toggleProfileEdit() {
+      document.getElementById('profile-edit-form').classList.toggle('hidden');
+    }
+
+    async function handleSaveProfile(e) {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      const username = document.getElementById('edit-profile-username').value.trim();
+      const avatar_url = document.getElementById('edit-profile-avatar').value.trim();
+      const banner_url = document.getElementById('edit-profile-banner').value.trim();
+      const bio = document.getElementById('edit-profile-bio').value.trim();
+
+      const { data, error } = await supabaseClient
+        .from('profiles')
+        .upsert({
+          id: currentUser.id,
+          username,
+          avatar_url,
+          banner_url,
+          bio,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' })
+        .select()
+        .single();
+
+      if (error) {
+        showToast('Chyba při ukládání profilu (přezdívka už může být obsazená): ' + error.message, 'error');
+        return;
+      }
+
+      userProfile = data;
+      updateHeaderProfileUI();
+      openProfileModal();
+      showToast('Profil byl úspěšně aktualizován!', 'success');
+    }
+
+    // =========================================================================
+    // HODNOCENÍ A POZNÁMKA KE HŘE
+    // =========================================================================
+    function openNoteModal(appId) {
+      activeNoteAppId = appId;
+      const game = userGames.find(g => g.app_id === appId);
+      if (!game) return;
+
+      document.getElementById('note-modal-title').textContent = game.name;
+      document.getElementById('game-rating-input').value = game.rating || '';
+      document.getElementById('game-note-input').value = game.note || '';
+      document.getElementById('note-modal').classList.remove('hidden');
+    }
+
+    function closeNoteModal() {
+      document.getElementById('note-modal').classList.add('hidden');
+      activeNoteAppId = null;
+    }
+
+    async function handleSaveGameNote(e) {
+      e.preventDefault();
+      if (!activeNoteAppId || !currentUser) return;
+
+      const ratingVal = document.getElementById('game-rating-input').value;
+      const rating = ratingVal ? Number(ratingVal) : null;
+      const note = document.getElementById('game-note-input').value.trim();
+
+      const { error } = await supabaseClient
+        .from('user_games')
+        .update({ rating, note })
+        .eq('user_id', currentUser.id)
+        .eq('app_id', activeNoteAppId);
+
+      if (error) {
+        showToast('Chyba při ukládání poznámky.', 'error');
+        return;
+      }
+
+      const game = userGames.find(g => g.app_id === activeNoteAppId);
+      if (game) {
+        game.rating = rating;
+        game.note = note;
+      }
+
+      closeNoteModal();
+      renderGames();
+      showToast('Hodnocení a poznámka uloženy.', 'success');
     }
 
     function switchAuthTab(mode) {
@@ -552,7 +890,7 @@
       }
     }
 
-        async function handleSteamImport(e) {
+    async function handleSteamImport(e) {
       e.preventDefault();
       const inputDesktop = document.getElementById('steam-url-input').value.trim();
       const inputMobile = document.getElementById('steam-url-input-mobile').value.trim();
@@ -573,7 +911,6 @@
       btn.textContent = 'Stahuji seznam her...';
 
       try {
-        // 1. Stažení seznamu her
         const response = await fetch('/api/steam-library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -596,7 +933,9 @@
             playtime_hours: g.playtime_hours,
             achievements_unlocked: prev ? prev.achievements_unlocked : 0,
             achievements_total: prev ? prev.achievements_total : 0,
-            is_platinum: prev ? prev.is_platinum : false
+            is_platinum: prev ? prev.is_platinum : false,
+            rating: prev ? prev.rating : null,
+            note: prev ? prev.note : ''
           };
         });
 
@@ -606,7 +945,6 @@
 
         if (upsertError) throw upsertError;
 
-        // 2. Postupné stažení achievementů pro VŠECHNY odehrané hry v dávkách po 35
         const playedGames = baseRows.filter(g => Number(g.playtime_hours) > 0);
         const batchSize = 35;
 
@@ -636,7 +974,9 @@
                 playtime_hours: orig.playtime_hours,
                 achievements_unlocked: r.achievements_unlocked,
                 achievements_total: r.achievements_total,
-                is_platinum: orig.is_platinum || isAutoPlatinum
+                is_platinum: orig.is_platinum || isAutoPlatinum,
+                rating: orig.rating,
+                note: orig.note
               };
             });
 
@@ -889,6 +1229,8 @@
         filtered.sort((a, b) => a.name.localeCompare(b.name, 'cs'));
       } else if (sortBy === 'platinum') {
         filtered.sort((a, b) => (b.is_platinum === a.is_platinum ? 0 : b.is_platinum ? 1 : -1));
+      } else if (sortBy === 'rating') {
+        filtered.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
       }
 
       if (filtered.length === 0) {
@@ -918,12 +1260,16 @@
         card.innerHTML = `
           <div class="relative aspect-[460/215] bg-steam-bg overflow-hidden">
             <img src="${headerImg}" alt="${escapeHtml(game.name)}" loading="lazy"
-              <img src="${headerImg}" alt="${escapeHtml(game.name)}" loading="lazy"
-  onerror="handleImgError(this, ${game.app_id}, '${escapeHtml(game.name).replace(/'/g, "\\'")}', false)"
-  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+              onerror="handleImgError(this, ${game.app_id}, '${escapeHtml(game.name).replace(/'/g, "\\'")}', false)"
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
             
             <div class="absolute inset-0 bg-gradient-to-t from-steam-card via-transparent to-transparent opacity-80"></div>
+
+            ${game.rating ? `
+              <span class="absolute top-2.5 left-2.5 px-2 py-1 rounded-lg text-xs font-bold bg-slate-950/80 text-amber-300 border border-amber-400/40 backdrop-blur-md">
+                ★ ${game.rating}/10
+              </span>
+            ` : ''}
 
             <button onclick="togglePlatinum(${game.app_id})" title="${game.is_platinum ? 'Odebrat z vyplatinovaných' : 'Označit jako 100 % Vyplatinováno'}"
               class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg text-xs font-bold backdrop-blur-md border transition cursor-pointer flex items-center gap-1 ${
@@ -941,19 +1287,23 @@
               <h3 class="font-bold text-sm text-white line-clamp-1" title="${escapeHtml(game.name)}">${escapeHtml(game.name)}</h3>
               <div class="flex items-center gap-3 mt-1 text-xs text-slate-400">
                 <span>⏱️ ${game.playtime_hours} hod.</span>
-                <span class="text-slate-600">•</span>
-                <span class="font-mono text-[11px] text-slate-500">ID: ${game.app_id}</span>
+                ${game.achievements_total > 0 ? `<span>• 🏆 ${game.achievements_unlocked}/${game.achievements_total}</span>` : ''}
               </div>
+              ${game.note ? `<p class="mt-2 text-[11px] text-slate-300 bg-steam-bg/80 border border-steam-border/70 rounded-lg px-2.5 py-1.5 line-clamp-2">📝 ${escapeHtml(game.note)}</p>` : ''}
             </div>
 
             <div class="flex flex-wrap gap-1.5 min-h-[22px]">
               ${badgesHtml || '<span class="text-[11px] text-slate-500 italic">Nezařazeno v seznamu</span>'}
             </div>
 
-            <div class="pt-2 border-t border-steam-border/70 flex items-center justify-between">
+            <div class="pt-2 border-t border-steam-border/70 flex items-center justify-between gap-2">
               <button onclick="openAssignModal(${game.app_id})"
-                class="text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer">
-                <span>+ Zařadit do seznamu</span>
+                class="text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer">
+                + Seznam
+              </button>
+              <button onclick="openNoteModal(${game.app_id})"
+                class="text-xs font-semibold text-amber-300/90 hover:text-amber-300 cursor-pointer">
+                ★ Poznámka
               </button>
               <a href="https://store.steampowered.com/app/${game.app_id}" target="_blank" rel="noopener"
                 class="text-[11px] text-slate-500 hover:text-slate-300 transition">
@@ -1017,9 +1367,7 @@
           <tr class="hover:bg-steam-card/60 transition">
             <td class="py-3 px-4">
               <div class="flex items-center gap-3">
-                <img src="${headerImg}" alt=""
-  onerror="handleImgError(this, ${game.app_id}, '', true)"
-  class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
+                <img src="${headerImg}" alt="" onerror="handleImgError(this, ${game.app_id}, '', true)" class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
                 <div>
                   <div class="font-semibold text-white text-xs sm:text-sm">${escapeHtml(game.name)}</div>
                   <div class="text-[11px] text-slate-500 font-mono">AppID: ${game.app_id}</div>
@@ -1056,24 +1404,24 @@
     }
 
     function handleImgError(img, appId, gameName, isSmall = false) {
-  const step = Number(img.dataset.step || 0);
-  const fallbacks = isSmall
-    ? [
-        `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/header.jpg`,
-        `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
-        `https://placehold.co/120x56/182032/38bdf8?text=🎮`
-      ]
-    : [
-        `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
-        `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/capsule_616x353.jpg`,
-        `https://placehold.co/460x215/121826/38bdf8?text=${encodeURIComponent(gameName)}`
-      ];
+      const step = Number(img.dataset.step || 0);
+      const fallbacks = isSmall
+        ? [
+            `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/header.jpg`,
+            `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+            `https://placehold.co/120x56/182032/38bdf8?text=🎮`
+          ]
+        : [
+            `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+            `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/capsule_616x353.jpg`,
+            `https://placehold.co/460x215/121826/38bdf8?text=${encodeURIComponent(gameName)}`
+          ];
 
-  if (step < fallbacks.length) {
-    img.dataset.step = step + 1;
-    img.src = fallbacks[step];
-  }
-}
+      if (step < fallbacks.length) {
+        img.dataset.step = step + 1;
+        img.src = fallbacks[step];
+      }
+    }
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -1096,9 +1444,6 @@
       }, 3500);
     }
 
-    // =========================================================================
-    // SPUŠTĚNÍ A UDRŽENÍ PŘIHLÁŠENÍ PO REFRESHU
-    // =========================================================================
     supabaseClient.auth.onAuthStateChange(async (event, session) => {
       if (session && session.user) {
         if (!currentUser || currentUser.id !== session.user.id) {
@@ -1110,12 +1455,6 @@
     });
 
     (async function initAuth() {
-      if (!SUPABASE_URL.startsWith('https://') || !SUPABASE_URL.includes('.supabase.co')) {
-        showToast('Chyba konfigurace: Zkontroluj SUPABASE_URL v souboru index.html (musí končit .supabase.co).', 'error');
-        showAuthScreen();
-        return;
-      }
-
       const { data: { session } } = await supabaseClient.auth.getSession();
       if (session && session.user) {
         if (!currentUser) {
