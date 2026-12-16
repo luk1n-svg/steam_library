@@ -552,7 +552,7 @@
       }
     }
 
-    async function handleSteamImport(e) {
+        async function handleSteamImport(e) {
       e.preventDefault();
       const inputDesktop = document.getElementById('steam-url-input').value.trim();
       const inputMobile = document.getElementById('steam-url-input-mobile').value.trim();
@@ -570,9 +570,10 @@
       const btn = document.getElementById('import-btn');
       const originalText = btn.innerHTML;
       btn.disabled = true;
-      btn.textContent = 'Stahuji ze Steamu...';
+      btn.textContent = 'Stahuji seznam her...';
 
       try {
+        // 1. Stažení seznamu her
         const response = await fetch('/api/steam-library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -584,28 +585,70 @@
           throw new Error(result.error || 'Chyba při stahování knihovny.');
         }
 
-        const existingPlatinums = new Map(userGames.map(g => [g.app_id, g.is_platinum]));
+        const existingMap = new Map(userGames.map(g => [g.app_id, g]));
 
-        const rowsToUpsert = result.games.map(g => {
-          const isAutoPlatinum = g.achievements_total > 0 && g.achievements_unlocked === g.achievements_total;
+        const baseRows = result.games.map(g => {
+          const prev = existingMap.get(g.app_id);
           return {
             user_id: currentUser.id,
             app_id: g.app_id,
             name: g.name,
             playtime_hours: g.playtime_hours,
-            achievements_unlocked: g.achievements_unlocked || 0,
-            achievements_total: g.achievements_total || 0,
-            is_platinum: existingPlatinums.get(g.app_id) || isAutoPlatinum
+            achievements_unlocked: prev ? prev.achievements_unlocked : 0,
+            achievements_total: prev ? prev.achievements_total : 0,
+            is_platinum: prev ? prev.is_platinum : false
           };
         });
 
         const { error: upsertError } = await supabaseClient
           .from('user_games')
-          .upsert(rowsToUpsert, { onConflict: 'user_id,app_id' });
+          .upsert(baseRows, { onConflict: 'user_id,app_id' });
 
         if (upsertError) throw upsertError;
 
-        showToast(`Načteno ${result.totalCount} her ze Steamu!`, 'success');
+        // 2. Postupné stažení achievementů pro VŠECHNY odehrané hry v dávkách po 35
+        const playedGames = baseRows.filter(g => Number(g.playtime_hours) > 0);
+        const batchSize = 35;
+
+        for (let i = 0; i < playedGames.length; i += batchSize) {
+          const batch = playedGames.slice(i, i + batchSize);
+          const processed = Math.min(i + batchSize, playedGames.length);
+          btn.textContent = `Achievementy (${processed}/${playedGames.length})...`;
+
+          const achRes = await fetch('/api/steam-achievements', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              steamId: result.steamId,
+              appIds: batch.map(g => g.app_id)
+            })
+          });
+
+          if (achRes.ok) {
+            const achData = await achRes.json();
+            const updates = (achData.results || []).map(r => {
+              const orig = batch.find(g => g.app_id === r.app_id);
+              const isAutoPlatinum = r.achievements_total > 0 && r.achievements_unlocked === r.achievements_total;
+              return {
+                user_id: currentUser.id,
+                app_id: r.app_id,
+                name: orig.name,
+                playtime_hours: orig.playtime_hours,
+                achievements_unlocked: r.achievements_unlocked,
+                achievements_total: r.achievements_total,
+                is_platinum: orig.is_platinum || isAutoPlatinum
+              };
+            });
+
+            if (updates.length > 0) {
+              await supabaseClient
+                .from('user_games')
+                .upsert(updates, { onConflict: 'user_id,app_id' });
+            }
+          }
+        }
+
+        showToast(`Hotovo! Synchronizováno ${result.totalCount} her a všechny achievementy.`, 'success');
         await loadUserData();
       } catch (err) {
         showToast(err.message, 'error');
