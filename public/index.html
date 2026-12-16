@@ -45,7 +45,7 @@
 
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- 1. AUTH OBRAZOVKA (výchozí hidden, aby po F5 neproblikávala před načtením session) -->
+  <!-- 1. AUTH OBRAZOVKA -->
   <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
     <div class="absolute top-[-10%] left-[-10%] w-96 h-96 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
     <div class="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -87,7 +87,7 @@
 
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Heslo (min. 6 znaků)</label>
-          <input type="password" id="auth-password" required minlength="6" placeholder="••••••••"
+          <input type="password" id="auth-password" required minlength="6" placeholder="••••••••" name="password" autocomplete="current-password"
             class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 transition" />
         </div>
 
@@ -107,35 +107,29 @@
   <div id="app-screen" class="hidden flex-1 flex flex-col">
     <header class="sticky top-0 z-30 glass border-b border-steam-border">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 01-.982-3.172M9.497 14.25a7.454 7.454 0 00.981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 007.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M7.73 9.728a6.726 6.726 0 002.748 1.35m8.272-6.842V4.5c0 2.108-.966 3.99-2.48 5.228m2.48-5.492a46.32 46.32 0 012.916.52 6.003 6.003 0 01-5.395 4.972m0 0a6.726 6.726 0 01-2.749 1.35m0 0a6.772 6.772 0 01-3.044 0" />
-            </svg>
-          </div>
-          <span class="text-lg font-extrabold tracking-tight text-white">Steam<span class="text-sky-400">Vault</span></span>
-          <div class="flex items-center gap-4">
-  <div class="flex items-center gap-3">
-    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow">
-      <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 01-.982-3.172M9.497 14.25a7.454 7.454 0 00.981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 007.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M7.73 9.728a6.726 6.726 0 002.748 1.35m8.272-6.842V4.5c0 2.108-.966 3.99-2.48 5.228m2.48-5.492a46.32 46.32 0 012.916.52 6.003 6.003 0 01-5.395 4.972m0 0a6.726 6.726 0 01-2.749 1.35m0 0a6.772 6.772 0 01-3.044 0" />
-      </svg>
-    </div>
-    <span class="text-lg font-extrabold tracking-tight text-white">Steam<span class="text-sky-400">Vault</span></span>
-  </div>
+        <div class="flex items-center gap-4">
+          <!-- KLIKACÍ LOGO PRO NÁVRAT NA HLAVNÍ STRÁNKU -->
+          <button type="button" onclick="goHome()" title="Zpět na hlavní stránku"
+            class="flex items-center gap-3 text-left group cursor-pointer focus:outline-none">
+            <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow group-hover:scale-105 transition-transform">
+              <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 01-.982-3.172M9.497 14.25a7.454 7.454 0 00.981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 007.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M7.73 9.728a6.726 6.726 0 002.748 1.35m8.272-6.842V4.5c0 2.108-.966 3.99-2.48 5.228m2.48-5.492a46.32 46.32 0 012.916.52 6.003 6.003 0 01-5.395 4.972m0 0a6.726 6.726 0 01-2.749 1.35m0 0a6.772 6.772 0 01-3.044 0" />
+              </svg>
+            </div>
+            <span class="text-lg font-extrabold tracking-tight text-white group-hover:text-sky-200 transition-colors">Steam<span class="text-sky-400">Vault</span></span>
+          </button>
 
-  <!-- NAVIGACE MEZI PODSTRÁNKAMI -->
-  <nav class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
-    <button id="page-tab-library" onclick="switchPage('library')"
-      class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer">
-      Knihovna
-    </button>
-    <button id="page-tab-achievements" onclick="switchPage('achievements')"
-      class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
-      <span>🏆</span> Achievementy
-    </button>
-  </nav>
-</div>
+          <!-- NAVIGACE MEZI PODSTRÁNKAMI -->
+          <nav class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
+            <button id="page-tab-library" onclick="switchPage('library')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer">
+              Knihovna
+            </button>
+            <button id="page-tab-achievements" onclick="switchPage('achievements')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
+              <span>🏆</span> Achievementy
+            </button>
+          </nav>
         </div>
 
         <form onsubmit="handleSteamImport(event)" class="hidden md:flex flex-1 max-w-xl items-center gap-2">
@@ -177,6 +171,7 @@
       </div>
     </header>
 
+    <!-- HLAVNÍ POHLED: KNIHOVNA -->
     <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col lg:flex-row gap-6" id="library-view">
       <aside class="w-full lg:w-64 shrink-0 space-y-6">
         <div class="bg-steam-surface border border-steam-border rounded-2xl p-4 grid grid-cols-2 gap-3">
@@ -262,74 +257,75 @@
         <div id="games-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"></div>
       </main>
     </div>
-    <!-- PODSTRÁNKA: ACHIEVEMENTY / VAULT SEZNAM -->
-<div id="achievements-view" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-    <div>
-      <h2 class="text-xl font-bold text-white flex items-center gap-2">
-        <span>🏆</span> Přehled achievementů &amp; statistiky
-      </h2>
-      <p class="text-xs text-slate-400 mt-0.5">Detailní seznam tvých her s postupem trofejí a odehraným časem</p>
-    </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="relative flex-1 sm:w-56">
-        <input type="text" id="ach-search-input" oninput="renderAchievementsTable()" placeholder="Hledat hru v seznamu..."
-          class="w-full pl-9 pr-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
-        <svg class="w-4 h-4 text-slate-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-        </svg>
+    <!-- PODSTRÁNKA: ACHIEVEMENTY / VAULT SEZNAM -->
+    <div id="achievements-view" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2">
+            <span>🏆</span> Přehled achievementů &amp; statistiky
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Detailní seznam tvých her s postupem trofejí a odehraným časem</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative flex-1 sm:w-56">
+            <input type="text" id="ach-search-input" oninput="renderAchievementsTable()" placeholder="Hledat hru v seznamu..."
+              class="w-full pl-9 pr-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+            <svg class="w-4 h-4 text-slate-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+          </div>
+
+          <select id="ach-sort-select" onchange="renderAchievementsTable()"
+            class="px-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+            <option value="hours">Řadit: Odehrané hodiny</option>
+            <option value="name">Řadit: Název (A–Z)</option>
+            <option value="unlocked">Řadit: Splněné achievementy</option>
+            <option value="total">Řadit: Celkem achievementů</option>
+            <option value="percent">Řadit: % dokončení</option>
+          </select>
+        </div>
       </div>
 
-      <select id="ach-sort-select" onchange="renderAchievementsTable()"
-        class="px-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-slate-200 focus:outline-none focus:border-sky-400">
-        <option value="hours">Řadit: Odehrané hodiny</option>
-        <option value="name">Řadit: Název (A–Z)</option>
-        <option value="unlocked">Řadit: Splněné achievementy</option>
-        <option value="total">Řadit: Celkem achievementů</option>
-        <option value="percent">Řadit: % dokončení</option>
-      </select>
-    </div>
-  </div>
+      <!-- Souhrnné karty -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+        <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Celkem her</div>
+          <div id="ach-stat-games" class="text-2xl font-extrabold text-white mt-1">0</div>
+        </div>
+        <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Splněné achievementy</div>
+          <div id="ach-stat-unlocked" class="text-2xl font-extrabold text-sky-400 mt-1">0</div>
+        </div>
+        <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Vyplatinováno (100 %)</div>
+          <div id="ach-stat-platinums" class="text-2xl font-extrabold text-amber-400 mt-1">0</div>
+        </div>
+        <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Celkem odehráno</div>
+          <div id="ach-stat-hours" class="text-2xl font-extrabold text-emerald-400 mt-1">0 h</div>
+        </div>
+      </div>
 
-  <!-- Souhrnné karty -->
-  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-    <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
-      <div class="text-xs text-slate-400">Celkem her</div>
-      <div id="ach-stat-games" class="text-2xl font-extrabold text-white mt-1">0</div>
+      <!-- Přehledná tabulka her -->
+      <div class="bg-steam-surface border border-steam-border rounded-2xl overflow-hidden shadow-xl">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-steam-border bg-steam-bg/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <th class="py-3.5 px-4">Hra</th>
+                <th class="py-3.5 px-4 text-right">Odehráno</th>
+                <th class="py-3.5 px-4 text-center">Achievementy</th>
+                <th class="py-3.5 px-4 w-48">Postup</th>
+                <th class="py-3.5 px-4 text-right">Stav</th>
+              </tr>
+            </thead>
+            <tbody id="achievements-table-body" class="divide-y divide-steam-border/60 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
-    <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
-      <div class="text-xs text-slate-400">Splněné achievementy</div>
-      <div id="ach-stat-unlocked" class="text-2xl font-extrabold text-sky-400 mt-1">0</div>
-    </div>
-    <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
-      <div class="text-xs text-slate-400">Vyplatinováno (100 %)</div>
-      <div id="ach-stat-platinums" class="text-2xl font-extrabold text-amber-400 mt-1">0</div>
-    </div>
-    <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
-      <div class="text-xs text-slate-400">Celkem odehráno</div>
-      <div id="ach-stat-hours" class="text-2xl font-extrabold text-emerald-400 mt-1">0 h</div>
-    </div>
-  </div>
-
-  <!-- Přehledná tabulka her -->
-  <div class="bg-steam-surface border border-steam-border rounded-2xl overflow-hidden shadow-xl">
-    <div class="overflow-x-auto">
-      <table class="w-full text-left border-collapse">
-        <thead>
-          <tr class="border-b border-steam-border bg-steam-bg/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <th class="py-3.5 px-4">Hra</th>
-            <th class="py-3.5 px-4 text-right">Odehráno</th>
-            <th class="py-3.5 px-4 text-center">Achievementy</th>
-            <th class="py-3.5 px-4 w-48">Postup</th>
-            <th class="py-3.5 px-4 text-right">Stav</th>
-          </tr>
-        </thead>
-        <tbody id="achievements-table-body" class="divide-y divide-steam-border/60 text-sm"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
   </div>
 
   <!-- MODAL: VYTVOŘIT NOVÝ SEZNAM -->
@@ -391,12 +387,12 @@
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true
-  }
-});
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    });
 
     let currentUser = null;
     let authMode = 'login';
@@ -406,6 +402,34 @@
     let activeFilter = 'all';
     let selectedColor = '#38bdf8';
     let activeAssignAppId = null;
+
+    function goHome() {
+      switchPage('library');
+      selectFilter('all');
+    }
+
+    function switchPage(page) {
+      const libView = document.getElementById('library-view');
+      const achView = document.getElementById('achievements-view');
+      const tabLib = document.getElementById('page-tab-library');
+      const tabAch = document.getElementById('page-tab-achievements');
+
+      const activeTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer flex items-center gap-1.5';
+      const inactiveTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5';
+
+      if (page === 'achievements') {
+        libView.classList.add('hidden');
+        achView.classList.remove('hidden');
+        tabAch.className = activeTabClass;
+        tabLib.className = inactiveTabClass;
+        renderAchievementsTable();
+      } else {
+        achView.classList.add('hidden');
+        libView.classList.remove('hidden');
+        tabLib.className = activeTabClass;
+        tabAch.className = inactiveTabClass;
+      }
+    }
 
     function showAuthScreen() {
       currentUser = null;
@@ -520,6 +544,7 @@
         renderSidebarLists();
         updateCounters();
         renderGames();
+        renderAchievementsTable();
       } catch (err) {
         showToast('Nepodařilo se načíst data z databáze: ' + err.message, 'error');
       } finally {
@@ -562,18 +587,17 @@
         const existingPlatinums = new Map(userGames.map(g => [g.app_id, g.is_platinum]));
 
         const rowsToUpsert = result.games.map(g => {
-  const isAutoPlatinum = g.achievements_total > 0 && g.achievements_unlocked === g.achievements_total;
-  return {
-    user_id: currentUser.id,
-    app_id: g.app_id,
-    name: g.name,
-    playtime_hours: g.playtime_hours,
-    achievements_unlocked: g.achievements_unlocked || 0,
-    achievements_total: g.achievements_total || 0,
-    is_platinum: existingPlatinums.get(g.app_id) || isAutoPlatinum
-  };
-});
-
+          const isAutoPlatinum = g.achievements_total > 0 && g.achievements_unlocked === g.achievements_total;
+          return {
+            user_id: currentUser.id,
+            app_id: g.app_id,
+            name: g.name,
+            playtime_hours: g.playtime_hours,
+            achievements_unlocked: g.achievements_unlocked || 0,
+            achievements_total: g.achievements_total || 0,
+            is_platinum: existingPlatinums.get(g.app_id) || isAutoPlatinum
+          };
+        });
 
         const { error: upsertError } = await supabaseClient
           .from('user_games')
@@ -599,6 +623,7 @@
       game.is_platinum = newState;
       updateCounters();
       renderGames();
+      renderAchievementsTable();
 
       const { error } = await supabaseClient
         .from('user_games')
@@ -610,6 +635,7 @@
         game.is_platinum = !newState;
         updateCounters();
         renderGames();
+        renderAchievementsTable();
         showToast('Chyba při ukládání změny.', 'error');
       } else {
         showToast(newState ? `🏆 ${game.name} označeno jako Vyplatinováno!` : `Odebráno z vyplatinovaných.`, 'success');
@@ -895,6 +921,93 @@
       });
     }
 
+    function renderAchievementsTable() {
+      const tbody = document.getElementById('achievements-table-body');
+      if (!tbody) return;
+
+      const query = (document.getElementById('ach-search-input')?.value || '').toLowerCase().trim();
+      const sortBy = document.getElementById('ach-sort-select')?.value || 'hours';
+
+      const totalHours = userGames.reduce((sum, g) => sum + Number(g.playtime_hours || 0), 0);
+      const totalUnlocked = userGames.reduce((sum, g) => sum + Number(g.achievements_unlocked || 0), 0);
+      const totalPlatinums = userGames.filter(g => g.is_platinum).length;
+
+      document.getElementById('ach-stat-games').textContent = userGames.length;
+      document.getElementById('ach-stat-unlocked').textContent = totalUnlocked;
+      document.getElementById('ach-stat-platinums').textContent = totalPlatinums;
+      document.getElementById('ach-stat-hours').textContent = `${totalHours.toFixed(1)} h`;
+
+      let list = [...userGames];
+      if (query) {
+        list = list.filter(g => g.name.toLowerCase().includes(query));
+      }
+
+      list.sort((a, b) => {
+        const aUnl = Number(a.achievements_unlocked || 0);
+        const bUnl = Number(b.achievements_unlocked || 0);
+        const aTot = Number(a.achievements_total || 0);
+        const bTot = Number(b.achievements_total || 0);
+        const aPct = aTot > 0 ? (aUnl / aTot) : 0;
+        const bPct = bTot > 0 ? (bUnl / bTot) : 0;
+
+        if (sortBy === 'name') return a.name.localeCompare(b.name, 'cs');
+        if (sortBy === 'unlocked') return bUnl - aUnl;
+        if (sortBy === 'total') return bTot - aTot;
+        if (sortBy === 'percent') return bPct - aPct;
+        return Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0);
+      });
+
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-xs text-slate-400">Žádné hry k zobrazení.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(game => {
+        const unlocked = Number(game.achievements_unlocked || 0);
+        const total = Number(game.achievements_total || 0);
+        const percent = total > 0 ? Math.round((unlocked / total) * 100) : (game.is_platinum ? 100 : 0);
+        const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/capsule_sm_120.jpg`;
+
+        return `
+          <tr class="hover:bg-steam-card/60 transition">
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-3">
+                <img src="${headerImg}" alt="" onerror="this.style.display='none'" class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
+                <div>
+                  <div class="font-semibold text-white text-xs sm:text-sm">${escapeHtml(game.name)}</div>
+                  <div class="text-[11px] text-slate-500 font-mono">AppID: ${game.app_id}</div>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-right font-medium text-slate-200 whitespace-nowrap">
+              ${game.playtime_hours} hod.
+            </td>
+            <td class="py-3 px-4 text-center font-mono text-xs text-slate-300 whitespace-nowrap">
+              ${total > 0 ? `${unlocked} / ${total}` : '<span class="text-slate-500">Bez achievementů</span>'}
+            </td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-2">
+                <div class="flex-1 h-2 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
+                  <div class="h-full ${percent === 100 ? 'bg-amber-400' : 'bg-sky-400'} transition-all" style="width: ${percent}%"></div>
+                </div>
+                <span class="text-xs font-semibold w-9 text-right ${percent === 100 ? 'text-amber-400' : 'text-slate-400'}">${percent}%</span>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">
+              <button onclick="togglePlatinum(${game.app_id})"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                  game.is_platinum
+                    ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
+                    : 'bg-steam-bg text-slate-400 border-steam-border hover:text-white'
+                }">
+                ${game.is_platinum ? '🏆 100 %' : 'Označit 100 %'}
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
@@ -924,7 +1037,7 @@
         if (!currentUser || currentUser.id !== session.user.id) {
           await initAuthenticatedUser(session.user);
         }
-      } else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
+      } else if (event === 'SIGNED_OUT') {
         showAuthScreen();
       }
     });
@@ -945,116 +1058,6 @@
         showAuthScreen();
       }
     })();
-    function switchPage(page) {
-  const libView = document.getElementById('library-view');
-  const achView = document.getElementById('achievements-view');
-  const tabLib = document.getElementById('page-tab-library');
-  const tabAch = document.getElementById('page-tab-achievements');
-
-  const activeTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer flex items-center gap-1.5';
-  const inactiveTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5';
-
-  if (page === 'achievements') {
-    libView.classList.add('hidden');
-    achView.classList.remove('hidden');
-    tabAch.className = activeTabClass;
-    tabLib.className = inactiveTabClass;
-    renderAchievementsTable();
-  } else {
-    achView.classList.add('hidden');
-    libView.classList.remove('hidden');
-    tabLib.className = activeTabClass;
-    tabAch.className = inactiveTabClass;
-  }
-}
-
-function renderAchievementsTable() {
-  const tbody = document.getElementById('achievements-table-body');
-  if (!tbody) return;
-
-  const query = (document.getElementById('ach-search-input')?.value || '').toLowerCase().trim();
-  const sortBy = document.getElementById('ach-sort-select')?.value || 'hours';
-
-  // Aktualizace horních statistik
-  const totalHours = userGames.reduce((sum, g) => sum + Number(g.playtime_hours || 0), 0);
-  const totalUnlocked = userGames.reduce((sum, g) => sum + Number(g.achievements_unlocked || 0), 0);
-  const totalPlatinums = userGames.filter(g => g.is_platinum).length;
-
-  document.getElementById('ach-stat-games').textContent = userGames.length;
-  document.getElementById('ach-stat-unlocked').textContent = totalUnlocked;
-  document.getElementById('ach-stat-platinums').textContent = totalPlatinums;
-  document.getElementById('ach-stat-hours').textContent = `${totalHours.toFixed(1)} h`;
-
-  let list = [...userGames];
-  if (query) {
-    list = list.filter(g => g.name.toLowerCase().includes(query));
-  }
-
-  list.sort((a, b) => {
-    const aUnl = Number(a.achievements_unlocked || 0);
-    const bUnl = Number(b.achievements_unlocked || 0);
-    const aTot = Number(a.achievements_total || 0);
-    const bTot = Number(b.achievements_total || 0);
-    const aPct = aTot > 0 ? (aUnl / aTot) : 0;
-    const bPct = bTot > 0 ? (bUnl / bTot) : 0;
-
-    if (sortBy === 'name') return a.name.localeCompare(b.name, 'cs');
-    if (sortBy === 'unlocked') return bUnl - aUnl;
-    if (sortBy === 'total') return bTot - aTot;
-    if (sortBy === 'percent') return bPct - aPct;
-    return Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0);
-  });
-
-  if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-xs text-slate-400">Žádné hry k zobrazení.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = list.map(game => {
-    const unlocked = Number(game.achievements_unlocked || 0);
-    const total = Number(game.achievements_total || 0);
-    const percent = total > 0 ? Math.round((unlocked / total) * 100) : (game.is_platinum ? 100 : 0);
-    const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/capsule_sm_120.jpg`;
-
-    return `
-      <tr class="hover:bg-steam-card/60 transition">
-        <td class="py-3 px-4">
-          <div class="flex items-center gap-3">
-            <img src="${headerImg}" alt="" onerror="this.style.display='none'" class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
-            <div>
-              <div class="font-semibold text-white text-xs sm:text-sm">${escapeHtml(game.name)}</div>
-              <div class="text-[11px] text-slate-500 font-mono">AppID: ${game.app_id}</div>
-            </div>
-          </div>
-        </td>
-        <td class="py-3 px-4 text-right font-medium text-slate-200 whitespace-nowrap">
-          ${game.playtime_hours} hod.
-        </td>
-        <td class="py-3 px-4 text-center font-mono text-xs text-slate-300 whitespace-nowrap">
-          ${total > 0 ? `${unlocked} / ${total}` : '<span class="text-slate-500">Bez achievementů</span>'}
-        </td>
-        <td class="py-3 px-4">
-          <div class="flex items-center gap-2">
-            <div class="flex-1 h-2 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
-              <div class="h-full ${percent === 100 ? 'bg-amber-400' : 'bg-sky-400'} transition-all" style="width: ${percent}%"></div>
-            </div>
-            <span class="text-xs font-semibold w-9 text-right ${percent === 100 ? 'text-amber-400' : 'text-slate-400'}">${percent}%</span>
-          </div>
-        </td>
-        <td class="py-3 px-4 text-right whitespace-nowrap">
-          <button onclick="togglePlatinum(${game.app_id}); renderAchievementsTable();"
-            class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              game.is_platinum
-                ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-                : 'bg-steam-bg text-slate-400 border-steam-border hover:text-white'
-            }">
-            ${game.is_platinum ? '🏆 100 %' : 'Označit 100 %'}
-          </button>
-        </td>
-      </tr>
-    `;
-  }).join('');
-}
   </script>
 </body>
 </html>

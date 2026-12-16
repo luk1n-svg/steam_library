@@ -2,6 +2,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/steam-library" && request.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+        },
+      });
+    }
+
     if (url.pathname === "/api/steam-library" && request.method === "POST") {
       const corsHeaders = {
         "Access-Control-Allow-Origin": "*",
@@ -48,8 +58,42 @@ export default {
         }
 
         const games = rawGames
-          .map(g => ({ app_id: g.appid, name: g.name, playtime_hours: Math.round((g.playtime_forever / 60) * 10) / 10 }))
+          .map(g => ({
+            app_id: g.appid,
+            name: g.name,
+            playtime_hours: Math.round((g.playtime_forever / 60) * 10) / 10,
+            achievements_unlocked: 0,
+            achievements_total: 0,
+          }))
           .sort((a, b) => b.playtime_hours - a.playtime_hours);
+
+        // Stažení achievementů pro až 40 nejhranějších her v dávkách po 10
+        const playedGames = games.filter(g => g.playtime_hours > 0).slice(0, 40);
+        const batchSize = 10;
+
+        for (let i = 0; i < playedGames.length; i += batchSize) {
+          const batch = playedGames.slice(i, i + batchSize);
+          await Promise.all(
+            batch.map(async game => {
+              try {
+                const achRes = await fetch(
+                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${game.app_id}&key=${apiKey}&steamid=${steamId64}`
+                );
+                if (!achRes.ok) return;
+
+                const achData = await achRes.json();
+                const achievements = achData?.playerstats?.achievements;
+
+                if (Array.isArray(achievements) && achievements.length > 0) {
+                  game.achievements_total = achievements.length;
+                  game.achievements_unlocked = achievements.filter(a => a.achieved === 1).length;
+                }
+              } catch (_) {
+                // Hra nemá achievementy -> zůstane 0 / 0
+              }
+            })
+          );
+        }
 
         return new Response(JSON.stringify({ steamId: steamId64, totalCount: games.length, games }), { status: 200, headers: corsHeaders });
       } catch (err) {
