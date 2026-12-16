@@ -85,8 +85,37 @@ export async function onRequestPost(context) {
         app_id: g.appid,
         name: g.name,
         playtime_hours: Math.round((g.playtime_forever / 60) * 10) / 10,
+        achievements_unlocked: 0,
+        achievements_total: 0,
       }))
       .sort((a, b) => b.playtime_hours - a.playtime_hours);
+
+    // Stažení achievementů pro až 40 nejhranějších her (kvůli limitu sub-requestů v Cloudflare)
+    const playedGames = formattedGames.filter((g) => g.playtime_hours > 0).slice(0, 40);
+    const batchSize = 10;
+
+    for (let i = 0; i < playedGames.length; i += batchSize) {
+      const batch = playedGames.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (game) => {
+          try {
+            const achUrl = `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${game.app_id}&key=${apiKey}&steamid=${steamId64}`;
+            const achRes = await fetch(achUrl);
+            if (!achRes.ok) return;
+
+            const achData = await achRes.json();
+            const achievements = achData?.playerstats?.achievements;
+
+            if (Array.isArray(achievements) && achievements.length > 0) {
+              game.achievements_total = achievements.length;
+              game.achievements_unlocked = achievements.filter((a) => a.achieved === 1).length;
+            }
+          } catch (_) {
+            // Hra nemá statistiky/achievementy nebo je API nedostupné -> zůstane 0 / 0
+          }
+        })
+      );
+    }
 
     return new Response(
       JSON.stringify({
