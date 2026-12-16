@@ -918,7 +918,9 @@
         card.innerHTML = `
           <div class="relative aspect-[460/215] bg-steam-bg overflow-hidden">
             <img src="${headerImg}" alt="${escapeHtml(game.name)}" loading="lazy"
-              onerror="this.src='https://placehold.co/460x215/121826/38bdf8?text=${encodeURIComponent(game.name)}'"
+              <img src="${headerImg}" alt="${escapeHtml(game.name)}" loading="lazy"
+  onerror="handleImgError(this, ${game.app_id}, '${escapeHtml(game.name).replace(/'/g, "\\'")}', false)"
+  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
             
             <div class="absolute inset-0 bg-gradient-to-t from-steam-card via-transparent to-transparent opacity-80"></div>
@@ -1015,7 +1017,9 @@
           <tr class="hover:bg-steam-card/60 transition">
             <td class="py-3 px-4">
               <div class="flex items-center gap-3">
-                <img src="${headerImg}" alt="" onerror="this.style.display='none'" class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
+                <img src="${headerImg}" alt=""
+  onerror="handleImgError(this, ${game.app_id}, '', true)"
+  class="w-16 h-8 object-cover rounded-md bg-steam-bg shrink-0" />
                 <div>
                   <div class="font-semibold text-white text-xs sm:text-sm">${escapeHtml(game.name)}</div>
                   <div class="text-[11px] text-slate-500 font-mono">AppID: ${game.app_id}</div>
@@ -1050,6 +1054,26 @@
         `;
       }).join('');
     }
+
+    function handleImgError(img, appId, gameName, isSmall = false) {
+  const step = Number(img.dataset.step || 0);
+  const fallbacks = isSmall
+    ? [
+        `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/header.jpg`,
+        `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+        `https://placehold.co/120x56/182032/38bdf8?text=🎮`
+      ]
+    : [
+        `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+        `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/capsule_616x353.jpg`,
+        `https://placehold.co/460x215/121826/38bdf8?text=${encodeURIComponent(gameName)}`
+      ];
+
+  if (step < fallbacks.length) {
+    img.dataset.step = step + 1;
+    img.src = fallbacks[step];
+  }
+}
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
