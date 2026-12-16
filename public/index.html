@@ -127,6 +127,10 @@
               class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
               <span>🏆</span> Achievementy
             </button>
+            <button id="page-tab-party" onclick="switchPage('party')"
+  class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
+  <span>👥</span> Party &amp; Co-op
+</button>
           </nav>
         </div>
 
@@ -330,6 +334,82 @@
         </div>
       </div>
     </div>
+    <!-- PODSTRÁNKA: PARTY & SDÍLENÉ KOOPERAČNÍ SEZNAMY -->
+<div id="party-view" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+  <!-- Horní lišta: Výběr / založení party -->
+  <div class="bg-steam-surface border border-steam-border rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div>
+      <h2 class="text-lg font-bold text-white flex items-center gap-2"><span>👥</span> Moje party &amp; společné hraní</h2>
+      <div id="party-selector-list" class="flex flex-wrap items-center gap-2 mt-2.5"></div>
+    </div>
+
+    <form onsubmit="handleCreateParty(event)" class="flex items-center gap-2">
+      <input type="text" id="new-party-name" required placeholder="Název nové party..."
+        class="px-3.5 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+      <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl whitespace-nowrap cursor-pointer">
+        + Založit partu
+      </button>
+    </form>
+  </div>
+
+  <!-- Prázdný stav bez party -->
+  <div id="party-empty-state" class="hidden bg-steam-surface border border-dashed border-steam-border rounded-2xl p-12 text-center">
+    <div class="w-14 h-14 rounded-2xl bg-steam-card mx-auto flex items-center justify-center text-2xl mb-3">👥</div>
+    <h3 class="text-base font-bold text-white mb-1">Zatím nejsi v žádné partě</h3>
+    <p class="text-xs text-slate-400 max-w-md mx-auto">Založ si vlastní partu výše, vyhledej kamarády podle přezdívky a začněte sdílet společné kooperační seznamy her.</p>
+  </div>
+
+  <!-- Pracovní plocha aktivní party -->
+  <div id="party-workspace" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Levý sloupec: Členové party + Vyhledávání hráčů -->
+    <div class="space-y-6">
+      <div class="bg-steam-surface border border-steam-border rounded-2xl p-5">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Členové party</h3>
+        <div id="party-members-list" class="space-y-2"></div>
+      </div>
+
+      <div class="bg-steam-surface border border-steam-border rounded-2xl p-5">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">🔍 Vyhledat hráče &amp; pozvat</h3>
+        <input type="text" id="player-search-input" oninput="handleSearchPlayers()" placeholder="Zadej přezdívku hráče..."
+          class="w-full px-3.5 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 mb-3" />
+        <div id="player-search-results" class="space-y-2">
+          <p class="text-[11px] text-slate-500">Zadej alespoň 2 znaky přezdívky...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pravý sloupec (2/3): Sdílené seznamy a společný progres -->
+    <div class="lg:col-span-2 bg-steam-surface border border-steam-border rounded-2xl p-5 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-steam-border">
+        <div>
+          <h3 class="text-base font-bold text-white">Sdílené kooperační seznamy</h3>
+          <p class="text-xs text-slate-400">Všichni členové party mohou přidávat hry a upravovat stav i poznámky</p>
+        </div>
+
+        <form onsubmit="handleCreateSharedList(event)" class="flex items-center gap-2">
+          <input type="text" id="new-shared-list-name" required placeholder="Název sdíleného seznamu..."
+            class="px-3 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+          <button type="submit" class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs rounded-xl whitespace-nowrap cursor-pointer">
+            + Seznam
+          </button>
+        </form>
+      </div>
+
+      <div id="shared-lists-tabs" class="flex flex-wrap gap-2"></div>
+
+      <form id="shared-add-game-bar" onsubmit="handleAddGameToSharedList(event)" class="hidden flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-steam-bg p-3 rounded-xl border border-steam-border">
+        <select id="shared-game-select" required
+          class="flex-1 px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400">
+        </select>
+        <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-lg whitespace-nowrap cursor-pointer">
+          + Přidat hru do seznamu
+        </button>
+      </form>
+
+      <div id="shared-games-list" class="space-y-4"></div>
+    </div>
+  </div>
+</div>
   </div>
 
   <!-- MODAL: UŽIVATELSKÝ PROFIL (BANNER, AVATAR, STATISTIKY, NASTAVENÍ) -->
@@ -512,6 +592,54 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL: VEŘEJNÝ PROFIL HRÁČE -->
+<div id="public-profile-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-auto">
+    <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
+      <img id="pub-prof-banner" src="" alt="" class="hidden w-full h-full object-cover" />
+      <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
+      <button onclick="closePublicProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
+    </div>
+
+    <div class="px-6 pb-6 -mt-12 relative">
+      <div class="flex items-end gap-4 mb-4">
+        <img id="pub-prof-avatar" src="" alt="Avatar"
+          class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-steam-surface bg-steam-bg shadow-xl" />
+        <div class="pb-1">
+          <h3 id="pub-prof-username" class="text-xl font-extrabold text-white">Hráč</h3>
+          <p class="text-xs text-sky-400">Veřejný profil SteamVault</p>
+        </div>
+      </div>
+
+      <p id="pub-prof-bio" class="text-xs sm:text-sm text-slate-300 bg-steam-bg/70 border border-steam-border/70 rounded-xl p-3.5 mb-5"></p>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+        <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Her v knihovně</div>
+          <div id="pub-stat-games" class="text-lg font-extrabold text-white mt-0.5">0</div>
+        </div>
+        <div class="bg-steam-bg border border-amber-500/30 rounded-xl p-3">
+          <div class="text-[11px] text-amber-300/80">Platinové trofeje</div>
+          <div id="pub-stat-platinums" class="text-lg font-extrabold text-amber-400 mt-0.5">0</div>
+        </div>
+        <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Průměr dokončení</div>
+          <div id="pub-stat-agcr" class="text-lg font-extrabold text-sky-400 mt-0.5">0 %</div>
+        </div>
+        <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Odehraný čas</div>
+          <div id="pub-stat-hours" class="text-lg font-extrabold text-emerald-400 mt-0.5">0 h</div>
+        </div>
+      </div>
+
+      <div>
+        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">★ Vybrané hry &amp; platiny hráče</h4>
+        <div id="pub-prof-games" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </div>
+</div>
 
   <script type="module" src="/js/main.js"></script>
 </body>
