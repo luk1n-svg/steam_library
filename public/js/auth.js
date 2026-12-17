@@ -2,6 +2,8 @@ import { supabaseClient, state, showToast } from './state.js';
 import { ensureUserProfile } from './profile.js';
 import { loadUserData } from './library.js';
 
+let authInitPromise = null;
+
 export async function getActiveSession() {
   const { data: { session }, error } = await supabaseClient.auth.getSession();
   if (error) {
@@ -25,21 +27,36 @@ export function showAuthScreen() {
 }
 
 export async function initAuthenticatedUser(user) {
-  state.currentUser = user;
-  document.getElementById('auth-screen')?.classList.add('hidden');
-  document.getElementById('app-screen')?.classList.remove('hidden');
+  if (!user) return;
 
-  await ensureUserProfile(user);
-
-  const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
-  if (savedSteamUrl) {
-    const desktopInput = document.getElementById('steam-url-input');
-    const mobileInput = document.getElementById('steam-url-input-mobile');
-    if (desktopInput) desktopInput.value = savedSteamUrl;
-    if (mobileInput) mobileInput.value = savedSteamUrl;
+  // Pokud už inicializace pro stejného uživatele běží, počkáme na ni místo duplicitního spuštění
+  if (authInitPromise && state.currentUser?.id === user.id) {
+    return authInitPromise;
   }
 
-  await loadUserData();
+  authInitPromise = (async () => {
+    try {
+      state.currentUser = user;
+      document.getElementById('auth-screen')?.classList.add('hidden');
+      document.getElementById('app-screen')?.classList.remove('hidden');
+
+      await ensureUserProfile(user);
+
+      const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
+      if (savedSteamUrl) {
+        const desktopInput = document.getElementById('steam-url-input');
+        const mobileInput = document.getElementById('steam-url-input-mobile');
+        if (desktopInput) desktopInput.value = savedSteamUrl;
+        if (mobileInput) mobileInput.value = savedSteamUrl;
+      }
+
+      await loadUserData();
+    } finally {
+      authInitPromise = null;
+    }
+  })();
+
+  return authInitPromise;
 }
 
 export function switchAuthTab(mode) {
@@ -82,8 +99,6 @@ export async function handleAuthSubmit(e) {
       if (error) throw error;
       if (data.session) {
         state.session = data.session;
-        state.currentUser = data.session.user;
-        await initAuthenticatedUser(data.session.user);
         showToast('Účet vytvořen! Vítej ve SteamVault.', 'success');
       } else {
         showToast('Registrace proběhla! Zkontroluj e-mail pro potvrzení účtu.', 'success');
@@ -91,10 +106,8 @@ export async function handleAuthSubmit(e) {
     } else {
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      if (data?.session?.user) {
+      if (data?.session) {
         state.session = data.session;
-        state.currentUser = data.session.user;
-        await initAuthenticatedUser(data.session.user);
       }
       showToast('Úspěšně přihlášeno.', 'success');
     }
@@ -107,14 +120,8 @@ export async function handleAuthSubmit(e) {
 }
 
 export async function handleLogout() {
-  const { error } = await supabaseClient.auth.signOut();
-  if (error) {
-    showToast('Chyba při odhlašování: ' + error.message, 'error');
-    return;
-  }
+  await supabaseClient.auth.signOut();
   state.session = null;
-  state.currentUser = null;
-  state.userProfile = null;
   state.userGames = [];
   state.customLists = [];
   state.listItems = [];
@@ -125,6 +132,9 @@ export async function handleLogout() {
 export function initAuthListeners() {
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
     if (event === 'SIGNED_OUT') {
+      state.userGames = [];
+      state.customLists = [];
+      state.listItems = [];
       showAuthScreen();
       return;
     }
@@ -141,7 +151,9 @@ export function initAuthListeners() {
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session?.user) {
       state.session = session;
-      await initAuthenticatedUser(session.user);
+      if (!state.currentUser) {
+        await initAuthenticatedUser(session.user);
+      }
     } else {
       showAuthScreen();
     }
