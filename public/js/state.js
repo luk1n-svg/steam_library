@@ -1,13 +1,19 @@
 const SUPABASE_URL = 'https://vqrypafqzjlhtdidazpp.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
+// Zamezí nekonečnému čekání getSession() / dotazů na zaseknutý Web Lock
+const noOpLock = async (_name, _acquireTimeout, fn) => {
+  return await fn();
+};
+
 export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
     storage: window.localStorage,
-    storageKey: 'steamvault-auth-token'
+    storageKey: 'steamvault-auth-token',
+    lock: noOpLock
   }
 });
 
