@@ -5,8 +5,15 @@ export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABAS
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: true
+    detectSessionInUrl: true,
+    storage: window.localStorage,
+    storageKey: 'steamvault-auth-token'
   }
+});
+
+// Diagnostika: vypíše do konzole každou změnu přihlášení
+supabaseClient.auth.onAuthStateChange((event, session) => {
+  console.log('[Auth]', event, session ? `Přihlášen (${session.user.email})` : 'Bez session');
 });
 
 export const state = {
