@@ -1,4 +1,4 @@
-import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours } from './state.js';
+import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours, loadAiEstimates, fetchAiEstimateForGame } from './state.js';
 import { renderAchievementsTable } from './achievements.js';
 
 export async function loadUserData() {
@@ -24,6 +24,7 @@ export async function loadUserData() {
 
     renderSidebarLists();
     updateCounters();
+    await loadAiEstimates();
     renderGames();
     renderAchievementsTable();
   } catch (err) {
@@ -323,6 +324,16 @@ export async function toggleGameInList(listId, appId, isAdding) {
     const { error } = await supabaseClient
       .from('list_items')
       .insert({ user_id: state.currentUser.id, list_id: listId, app_id: appId });
+      const gameObj = state.userGames.find(g => g.app_id === appId);
+if (gameObj && !state.aiEstimates?.[appId]) {
+  showToast(`Počítám AI odhad pro ${gameObj.name}...`, 'info');
+  fetchAiEstimateForGame(appId, gameObj.name).then(hours => {
+    if (hours) {
+      showToast(`AI odhad pro ${gameObj.name}: ~${hours} h celkem`, 'success');
+      renderGames();
+    }
+  });
+}
     if (error) showToast('Chyba při ukládání do seznamu.', 'error');
   } else {
     state.listItems = state.listItems.filter(i => !(i.list_id === listId && i.app_id === appId));

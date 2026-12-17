@@ -69,28 +69,76 @@ export function handleImgError(img, appId, gameName, isSmall = false) {
   }
 }
 
+// Přidej do objektu state (nahoru v state.js):
+// aiEstimates: {},
+
+export async function loadAiEstimates() {
+  const { data, error } = await supabaseClient
+    .from('game_ai_estimates')
+    .select('app_id, completionist_hours');
+
+  if (!error && data) {
+    state.aiEstimates = {};
+    data.forEach(row => {
+      state.aiEstimates[row.app_id] = Number(row.completionist_hours);
+    });
+  }
+}
+
+export async function fetchAiEstimateForGame(appId, gameName) {
+  if (state.aiEstimates && state.aiEstimates[appId]) {
+    return state.aiEstimates[appId];
+  }
+
+  const res = await fetch('/api/estimate-platinum', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameName })
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!data.hours) return null;
+
+  state.aiEstimates = state.aiEstimates || {};
+  state.aiEstimates[appId] = Number(data.hours);
+
+  await supabaseClient.from('game_ai_estimates').upsert({
+    app_id: appId,
+    game_name: gameName,
+    completionist_hours: Number(data.hours)
+  });
+
+  return Number(data.hours);
+}
+
 export function estimateRemainingHours(game) {
   const unlocked = Number(game.achievements_unlocked || 0);
   const total = Number(game.achievements_total || 0);
-  const hours = Number(game.playtime_hours || 0);
+  const played = Number(game.playtime_hours || 0);
 
-  if (game.is_platinum || total === 0 || unlocked >= total) {
-    return { status: 'done', label: 'Hotovo', hours: 0 };
+  if (game.is_platinum || (total > 0 && unlocked >= total)) {
+    return { status: 'done', label: 'Hotovo', hours: 0, source: 'done' };
   }
 
-  const ratio = unlocked / total;
-  if (unlocked < 2 || ratio < 0.1 || hours <= 0) {
-    return { status: 'low_data', label: 'Málo dat', hours: Infinity };
+  // 1. Primárně AI odhad (funguje i při 0 hodinách a 0 achievementech!)
+  const aiTotal = state.aiEstimates?.[game.app_id];
+  if (aiTotal && aiTotal > 0) {
+    const remaining = aiTotal - played;
+    if (remaining > 0) {
+      const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
+      return { status: 'ok', label: `~${rounded} h`, hours: remaining, totalAi: aiTotal, source: 'ai' };
+    }
   }
 
-  const remaining = total - unlocked;
-  const avgHoursPerAch = hours / unlocked;
-  const estimated = avgHoursPerAch * remaining * 1.15;
+  // 2. Záloha: pokud už máš nahráno víc než AI průměr nebo AI ještě není načtená
+  const ratio = total > 0 ? unlocked / total : 0;
+  if (unlocked < 2 || ratio < 0.1 || played <= 0) {
+    return { status: 'low_data', label: 'Čeká na AI', hours: Infinity, source: 'none' };
+  }
 
-  const rounded = estimated < 10 ? estimated.toFixed(1) : Math.round(estimated);
-  return {
-    status: 'ok',
-    label: `~${rounded} h`,
-    hours: estimated
-  };
+  const remaining = (played / unlocked) * (total - unlocked) * 1.15;
+  const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
+  return { status: 'ok', label: `~${rounded} h`, hours: remaining, source: 'linear' };
 }
+
