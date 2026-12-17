@@ -3,6 +3,12 @@ import { ensureUserProfile } from './profile.js';
 import { loadUserData } from './library.js';
 
 let authInitPromise = null;
+let lastInitializedUserId = null;
+
+function isAppVisible() {
+  const appScreen = document.getElementById('app-screen');
+  return Boolean(appScreen && !appScreen.classList.contains('hidden'));
+}
 
 function readSessionFromStorage() {
   try {
@@ -56,6 +62,7 @@ export async function getActiveSession() {
 }
 
 export function showAuthScreen() {
+  lastInitializedUserId = null;
   state.session = null;
   state.currentUser = null;
   state.userProfile = null;
@@ -65,12 +72,18 @@ export function showAuthScreen() {
   document.getElementById('auth-screen')?.classList.remove('hidden');
 }
 
-export async function initAuthenticatedUser(user) {
-  if (!user) return;
+export async function initAuthenticatedUser(user, { force = false } = {}) {
+  if (!user?.id) return;
 
-  if (authInitPromise && state.currentUser?.id === user.id) {
+  if (authInitPromise && lastInitializedUserId === user.id && !force) {
     return authInitPromise;
   }
+
+  if (!force && lastInitializedUserId === user.id && isAppVisible() && state.userGames?.length > 0) {
+    return;
+  }
+
+  lastInitializedUserId = user.id;
 
   authInitPromise = (async () => {
     try {
@@ -89,6 +102,9 @@ export async function initAuthenticatedUser(user) {
       }
 
       await loadUserData();
+    } catch (err) {
+      lastInitializedUserId = null;
+      throw err;
     } finally {
       authInitPromise = null;
     }
@@ -135,19 +151,21 @@ export async function handleAuthSubmit(e) {
         options: { data: { username: username || email.split('@')[0] } }
       });
       if (error) throw error;
-      if (data.session) {
+      if (data.session?.user) {
         state.session = data.session;
         showToast('Účet vytvořen! Vítej ve SteamVault.', 'success');
+        await initAuthenticatedUser(data.session.user, { force: true });
       } else {
         showToast('Registrace proběhla! Zkontroluj e-mail pro potvrzení účtu.', 'success');
       }
     } else {
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      if (data?.session) {
+      if (data?.session?.user) {
         state.session = data.session;
+        showToast('Úspěšně přihlášeno.', 'success');
+        await initAuthenticatedUser(data.session.user, { force: true });
       }
-      showToast('Úspěšně přihlášeno.', 'success');
     }
   } catch (err) {
     showToast(err.message || 'Chyba při přihlašování.', 'error');
@@ -167,10 +185,6 @@ export async function handleLogout() {
     // Pokračujeme v lokálním odhlášení i když signOut doběhne se zpožděním
   }
   localStorage.removeItem('steamvault-auth-token');
-  state.session = null;
-  state.userGames = [];
-  state.customLists = [];
-  state.listItems = [];
   showAuthScreen();
   showToast('Byl jsi odhlášen.', 'info');
 }
@@ -187,7 +201,7 @@ export function initAuthListeners() {
 
     if (session?.user) {
       state.session = session;
-      if (!state.currentUser || state.currentUser.id !== session.user.id) {
+      if (!isAppVisible() || lastInitializedUserId !== session.user.id) {
         await initAuthenticatedUser(session.user);
       }
     }
@@ -197,7 +211,7 @@ export function initAuthListeners() {
     const session = await getActiveSession();
     if (session?.user) {
       state.session = session;
-      if (!state.currentUser) {
+      if (!isAppVisible() || lastInitializedUserId !== session.user.id) {
         await initAuthenticatedUser(session.user);
       }
     } else {
