@@ -4,16 +4,55 @@ import { loadUserData } from './library.js';
 
 let authInitPromise = null;
 
+function readSessionFromStorage() {
+  try {
+    const raw = localStorage.getItem('steamvault-auth-token');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.user?.id && parsed?.access_token) {
+      return parsed;
+    }
+    if (parsed?.currentSession?.user?.id) {
+      return parsed.currentSession;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getActiveSession() {
-  const { data: { session }, error } = await supabaseClient.auth.getSession();
-  if (error) {
-    return state.session || null;
+  if (state.session?.user?.id) {
+    return state.session;
   }
-  if (session?.user) {
-    state.session = session;
-    state.currentUser = session.user;
+
+  const fromStorage = readSessionFromStorage();
+  if (fromStorage?.user?.id) {
+    state.session = fromStorage;
+    if (!state.currentUser) {
+      state.currentUser = fromStorage.user;
+    }
+    return fromStorage;
   }
-  return session || state.session || null;
+
+  try {
+    const sessionResult = await Promise.race([
+      supabaseClient.auth.getSession(),
+      new Promise(resolve => setTimeout(() => resolve({ data: { session: null } }), 1000))
+    ]);
+    const session = sessionResult?.data?.session || null;
+    if (session?.user?.id) {
+      state.session = session;
+      if (!state.currentUser) {
+        state.currentUser = session.user;
+      }
+      return session;
+    }
+  } catch {
+    // Ignorujeme chybu a vrátíme uložený stav, pokud existuje
+  }
+
+  return state.session || null;
 }
 
 export function showAuthScreen() {
@@ -29,7 +68,6 @@ export function showAuthScreen() {
 export async function initAuthenticatedUser(user) {
   if (!user) return;
 
-  // Pokud už inicializace pro stejného uživatele běží, počkáme na ni místo duplicitního spuštění
   if (authInitPromise && state.currentUser?.id === user.id) {
     return authInitPromise;
   }
@@ -120,7 +158,15 @@ export async function handleAuthSubmit(e) {
 }
 
 export async function handleLogout() {
-  await supabaseClient.auth.signOut();
+  try {
+    await Promise.race([
+      supabaseClient.auth.signOut(),
+      new Promise(resolve => setTimeout(resolve, 1000))
+    ]);
+  } catch {
+    // Pokračujeme v lokálním odhlášení i když signOut doběhne se zpožděním
+  }
+  localStorage.removeItem('steamvault-auth-token');
   state.session = null;
   state.userGames = [];
   state.customLists = [];
@@ -148,7 +194,7 @@ export function initAuthListeners() {
   });
 
   (async function initAuth() {
-    const { data: { session } } = await supabaseClient.auth.getSession();
+    const session = await getActiveSession();
     if (session?.user) {
       state.session = session;
       if (!state.currentUser) {
