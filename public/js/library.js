@@ -324,17 +324,24 @@ export async function toggleGameInList(listId, appId, isAdding) {
     const { error } = await supabaseClient
       .from('list_items')
       .insert({ user_id: state.currentUser.id, list_id: listId, app_id: appId });
-      const gameObj = state.userGames.find(g => g.app_id === appId);
-if (gameObj && !state.aiEstimates?.[appId]) {
-  showToast(`Počítám AI odhad pro ${gameObj.name}...`, 'info');
-  fetchAiEstimateForGame(appId, gameObj.name).then(hours => {
-    if (hours) {
-      showToast(`AI odhad pro ${gameObj.name}: ~${hours} h celkem`, 'success');
-      renderGames();
+
+    if (error) {
+      showToast('Chyba při ukládání do seznamu.', 'error');
+      return;
     }
-  });
-}
-    if (error) showToast('Chyba při ukládání do seznamu.', 'error');
+
+    const gameObj = state.userGames.find(g => g.app_id === appId);
+    if (gameObj && !state.aiEstimates?.[appId]) {
+      showToast(`Počítám AI odhad pro ${gameObj.name}...`, 'info');
+      fetchAiEstimateForGame(appId, gameObj.name)
+        .then(hours => {
+          if (hours) {
+            showToast(`AI odhad pro ${gameObj.name}: ~${hours} h celkem`, 'success');
+            renderGames();
+          }
+        })
+        .catch(() => {});
+    }
   } else {
     state.listItems = state.listItems.filter(i => !(i.list_id === listId && i.app_id === appId));
     const { error } = await supabaseClient
@@ -464,10 +471,32 @@ export function renderGames() {
       document.getElementById('list-summary-missing').textContent = totalMissingAch;
       document.getElementById('list-summary-subtitle').textContent =
         gamesWithEst < filtered.filter(g => !g.is_platinum && g.achievements_total > 0).length
-          ? `Spočítáno z ${gamesWithEst} rozehraných her s dostatkem dat`
+          ? `Spočítáno z ${gamesWithEst} her s dostupným odhadem`
           : `Celkem pro ${filtered.length} ${filtered.length === 1 ? 'hru' : filtered.length < 5 ? 'hry' : 'her'} v seznamu`;
 
       summaryBanner.classList.remove('hidden');
+
+      // Automatické dotažení AI odhadů pro hry v seznamu, které je ještě nemají
+      const missingAiGames = filtered.filter(
+        g => !g.is_platinum && !state.aiEstimates?.[g.app_id]
+      );
+
+      if (missingAiGames.length > 0) {
+        window.__fetchingAiIds = window.__fetchingAiIds || new Set();
+        missingAiGames.forEach(g => {
+          if (window.__fetchingAiIds.has(g.app_id)) return;
+          window.__fetchingAiIds.add(g.app_id);
+
+          fetchAiEstimateForGame(g.app_id, g.name)
+            .then(hours => {
+              if (hours) renderGames();
+            })
+            .catch(() => {})
+            .finally(() => {
+              window.__fetchingAiIds.delete(g.app_id);
+            });
+        });
+      }
     } else {
       summaryBanner.classList.add('hidden');
     }
@@ -497,6 +526,10 @@ export function renderGames() {
         ${escapeHtml(l.name)}
       </span>
     `).join('');
+
+    const estTitle = est.source === 'ai'
+      ? `AI odhad celkem ~${est.totalAi} h (odečten tvůj odehraný čas)`
+      : 'Odhadovaný čas do 100 % podle tvého dosavadního tempa';
 
     card.innerHTML = `
       <div class="relative aspect-[460/215] bg-steam-bg overflow-hidden">
@@ -530,9 +563,9 @@ export function renderGames() {
             <span>⏱️ ${game.playtime_hours} hod.</span>
             ${game.achievements_total > 0 ? `<span>• 🏆 ${game.achievements_unlocked}/${game.achievements_total}</span>` : ''}
             ${est.status === 'ok'
-              ? `<span class="text-sky-400 font-semibold" title="Odhadovaný čas do 100 % podle tvého dosavadního tempa">• ⏳ ${est.label} do 100 %</span>`
+              ? `<span class="text-sky-400 font-semibold" title="${estTitle}">• ⏳ ${est.label} do 100 %</span>`
               : (est.status === 'low_data' && isCustomList
-                ? `<span class="text-slate-500 italic" title="Pro přesný odhad je potřeba mít splněno alespoň 10 % achievementů (min. 2)">• ⏳ Málo dat</span>`
+                ? `<span class="text-slate-500 italic" title="Čekám na AI odhad ze serveru">• ⏳ ${est.label}</span>`
                 : '')
             }
           </div>
