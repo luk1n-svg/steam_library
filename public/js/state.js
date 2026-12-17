@@ -68,3 +68,29 @@ export function handleImgError(img, appId, gameName, isSmall = false) {
     img.src = fallbacks[step];
   }
 }
+
+export function estimateRemainingHours(game) {
+  const unlocked = Number(game.achievements_unlocked || 0);
+  const total = Number(game.achievements_total || 0);
+  const hours = Number(game.playtime_hours || 0);
+
+  if (game.is_platinum || total === 0 || unlocked >= total) {
+    return { status: 'done', label: 'Hotovo', hours: 0 };
+  }
+
+  const ratio = unlocked / total;
+  if (unlocked < 2 || ratio < 0.1 || hours <= 0) {
+    return { status: 'low_data', label: 'Málo dat', hours: Infinity };
+  }
+
+  const remaining = total - unlocked;
+  const avgHoursPerAch = hours / unlocked;
+  const estimated = avgHoursPerAch * remaining * 1.15;
+
+  const rounded = estimated < 10 ? estimated.toFixed(1) : Math.round(estimated);
+  return {
+    status: 'ok',
+    label: `~${rounded} h`,
+    hours: estimated
+  };
+}
