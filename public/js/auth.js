@@ -7,11 +7,11 @@ export async function getActiveSession() {
   if (error) {
     return state.session || null;
   }
-  state.session = session || null;
   if (session?.user) {
+    state.session = session;
     state.currentUser = session.user;
   }
-  return session || null;
+  return session || state.session || null;
 }
 
 export function showAuthScreen() {
@@ -82,6 +82,8 @@ export async function handleAuthSubmit(e) {
       if (error) throw error;
       if (data.session) {
         state.session = data.session;
+        state.currentUser = data.session.user;
+        await initAuthenticatedUser(data.session.user);
         showToast('Účet vytvořen! Vítej ve SteamVault.', 'success');
       } else {
         showToast('Registrace proběhla! Zkontroluj e-mail pro potvrzení účtu.', 'success');
@@ -89,8 +91,10 @@ export async function handleAuthSubmit(e) {
     } else {
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      if (data?.session) {
+      if (data?.session?.user) {
         state.session = data.session;
+        state.currentUser = data.session.user;
+        await initAuthenticatedUser(data.session.user);
       }
       showToast('Úspěšně přihlášeno.', 'success');
     }
@@ -120,23 +124,24 @@ export async function handleLogout() {
 
 export function initAuthListeners() {
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
-    state.session = session || null;
+    if (event === 'SIGNED_OUT') {
+      showAuthScreen();
+      return;
+    }
 
-    if (session && session.user) {
+    if (session?.user) {
+      state.session = session;
       if (!state.currentUser || state.currentUser.id !== session.user.id) {
         await initAuthenticatedUser(session.user);
       }
-    } else if (event === 'SIGNED_OUT' || !session) {
-      showAuthScreen();
     }
   });
 
   (async function initAuth() {
-    const session = await getActiveSession();
-    if (session && session.user) {
-      if (!state.currentUser) {
-        await initAuthenticatedUser(session.user);
-      }
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    if (session?.user) {
+      state.session = session;
+      await initAuthenticatedUser(session.user);
     } else {
       showAuthScreen();
     }
