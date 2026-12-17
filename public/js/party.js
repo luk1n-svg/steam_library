@@ -1,4 +1,5 @@
 import { supabaseClient, state, escapeHtml, showToast } from './state.js';
+import { getActiveSession } from './auth.js';
 
 let userParties = [];
 let activePartyId = null;
@@ -8,13 +9,37 @@ let activeSharedListId = null;
 let sharedListGames = [];
 let partyMemberGames = []; // Hry všech členů party pro porovnání progresu
 
+function sanitizeImageUrl(url, fallbackUrl) {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return fallbackUrl;
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('./')
+  ) {
+    return trimmed;
+  }
+  return fallbackUrl;
+}
+
+async function ensureValidSession() {
+  const session = await getActiveSession();
+  if (!session || !session.user) {
+    showToast('Přihlášení vypršelo. Přihlas se prosím znovu.', 'error');
+    return null;
+  }
+  return session;
+}
+
 export async function loadPartiesData() {
-  if (!state.currentUser) return;
+  const session = await getActiveSession();
+  if (!session?.user) return;
 
   const { data: memberships, error } = await supabaseClient
     .from('party_members')
     .select('party_id, role, parties ( id, name, created_by )')
-    .eq('user_id', state.currentUser.id);
+    .eq('user_id', session.user.id);
 
   if (error) {
     showToast('Chyba při načítání part: ' + error.message, 'error');
@@ -36,8 +61,8 @@ export async function loadPartiesData() {
   if (activePartyId) {
     await loadActivePartyDetails();
   } else {
-    document.getElementById('party-empty-state').classList.remove('hidden');
-    document.getElementById('party-workspace').classList.add('hidden');
+    document.getElementById('party-empty-state')?.classList.remove('hidden');
+    document.getElementById('party-workspace')?.classList.add('hidden');
   }
 }
 
@@ -52,18 +77,14 @@ export async function handleCreateParty(e) {
   e.preventDefault();
   const input = document.getElementById('new-party-name');
   const name = input.value.trim();
-  if (!name || !state.currentUser) return;
+  if (!name) return;
 
-  const { data: { session } } = await supabaseClient.auth.getSession();
-  const activeSession = session || state.session;
-  if (!activeSession) {
-    showToast('Přihlášení vypršelo. Odhlas se a přihlas znovu.', 'error');
-    return;
-  }
+  const session = await ensureValidSession();
+  if (!session) return;
 
   const { data: party, error: pErr } = await supabaseClient
     .from('parties')
-    .insert({ name, created_by: activeSession.user.id })
+    .insert({ name, created_by: session.user.id })
     .select()
     .single();
 
@@ -74,7 +95,7 @@ export async function handleCreateParty(e) {
 
   const { error: mErr } = await supabaseClient
     .from('party_members')
-    .insert({ party_id: party.id, user_id: activeSession.user.id, role: 'owner' });
+    .insert({ party_id: party.id, user_id: session.user.id, role: 'owner' });
 
   if (mErr) {
     showToast('Chyba při přidání zakladatele do party: ' + mErr.message, 'error');
@@ -90,8 +111,8 @@ export async function handleCreateParty(e) {
 async function loadActivePartyDetails() {
   if (!activePartyId) return;
 
-  document.getElementById('party-empty-state').classList.add('hidden');
-  document.getElementById('party-workspace').classList.remove('hidden');
+  document.getElementById('party-empty-state')?.classList.add('hidden');
+  document.getElementById('party-workspace')?.classList.remove('hidden');
 
   const [membersRes, listsRes] = await Promise.all([
     supabaseClient
@@ -163,11 +184,12 @@ function renderPartyMembers() {
   if (!container) return;
 
   container.innerHTML = partyMembers.map(m => {
-    const avatar = m.avatar_url || `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent((m.username || 'HR').slice(0, 2).toUpperCase())}`;
+    const fallbackAvatar = `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent((m.username || 'HR').slice(0, 2).toUpperCase())}`;
+    const avatar = sanitizeImageUrl(m.avatar_url, fallbackAvatar);
     return `
       <button type="button" onclick="openPublicProfileModal('${m.id}')" title="Zobrazit profil hráče ${escapeHtml(m.username)}"
         class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-steam-bg hover:bg-steam-hover border border-steam-border transition cursor-pointer text-left">
-        <img src="${avatar}" alt="" class="w-8 h-8 rounded-lg object-cover border border-sky-400/30 bg-steam-card" />
+        <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover border border-sky-400/30 bg-steam-card" />
         <div>
           <div class="text-xs font-bold text-white">${escapeHtml(m.username)}</div>
           <div class="text-[10px] text-slate-400">${m.role === 'owner' ? 'Zakladatel' : 'Člen party'} • Zobrazit profil</div>
@@ -207,12 +229,13 @@ export async function handleSearchPlayers() {
 
   resultsEl.innerHTML = data.map(p => {
     const alreadyInParty = partyMembers.some(m => m.id === p.id);
-    const avatar = p.avatar_url || `https://placehold.co/64x64/182032/38bdf8?text=${encodeURIComponent(p.username.slice(0, 2).toUpperCase())}`;
+    const fallbackAvatar = `https://placehold.co/64x64/182032/38bdf8?text=${encodeURIComponent((p.username || 'HR').slice(0, 2).toUpperCase())}`;
+    const avatar = sanitizeImageUrl(p.avatar_url, fallbackAvatar);
 
     return `
       <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-steam-bg border border-steam-border">
         <button type="button" onclick="openPublicProfileModal('${p.id}')" class="flex items-center gap-2.5 text-left min-w-0 cursor-pointer hover:opacity-85">
-          <img src="${avatar}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0 bg-steam-card" />
+          <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0 bg-steam-card" />
           <div class="min-w-0">
             <div class="text-xs font-bold text-white truncate">${escapeHtml(p.username)}</div>
             <div class="text-[10px] text-sky-400">Zobrazit profil</div>
@@ -232,6 +255,9 @@ export async function handleSearchPlayers() {
 }
 
 export async function addPlayerToParty(userId, username) {
+  const session = await ensureValidSession();
+  if (!session) return;
+
   if (!activePartyId) {
     showToast('Nejprve vytvoř nebo vyber partu.', 'error');
     return;
@@ -268,16 +294,18 @@ export async function openPublicProfileModal(userId) {
     ? Math.round(startedWithAch.reduce((sum, g) => sum + (Number(g.achievements_unlocked) / Number(g.achievements_total)) * 100, 0) / startedWithAch.length)
     : 0;
 
-  const avatar = profile.avatar_url || `https://placehold.co/120x120/182032/38bdf8?text=${encodeURIComponent(profile.username.slice(0, 2).toUpperCase())}`;
-  document.getElementById('pub-prof-avatar').src = avatar;
+  const fallbackAvatar = `https://placehold.co/120x120/182032/38bdf8?text=${encodeURIComponent((profile.username || 'HR').slice(0, 2).toUpperCase())}`;
+  document.getElementById('pub-prof-avatar').src = sanitizeImageUrl(profile.avatar_url, fallbackAvatar);
   document.getElementById('pub-prof-username').textContent = profile.username;
   document.getElementById('pub-prof-bio').textContent = profile.bio || 'Hráč zatím nenapsal žádné bio.';
 
   const bannerEl = document.getElementById('pub-prof-banner');
-  if (profile.banner_url) {
-    bannerEl.src = profile.banner_url;
+  const safeBanner = sanitizeImageUrl(profile.banner_url, '');
+  if (safeBanner) {
+    bannerEl.src = safeBanner;
     bannerEl.classList.remove('hidden');
   } else {
+    bannerEl.removeAttribute('src');
     bannerEl.classList.add('hidden');
   }
 
@@ -318,7 +346,8 @@ export function closePublicProfileModal() {
 // =========================================================================
 export async function handleCreateSharedList(e) {
   e.preventDefault();
-  if (!activePartyId || !state.currentUser) return;
+  const session = await ensureValidSession();
+  if (!session || !activePartyId) return;
 
   const input = document.getElementById('new-shared-list-name');
   const name = input.value.trim();
@@ -329,7 +358,7 @@ export async function handleCreateSharedList(e) {
     .insert({
       party_id: activePartyId,
       name,
-      created_by: state.currentUser.id
+      created_by: session.user.id
     })
     .select()
     .single();
@@ -367,7 +396,6 @@ function renderSharedListsTabs() {
 
   addGameBar.classList.remove('hidden');
 
-  // Naplnění výběru her ze všech knihoven členů party
   const selectEl = document.getElementById('shared-game-select');
   const uniqueGamesMap = new Map();
   partyMemberGames.forEach(g => {
@@ -418,7 +446,8 @@ async function loadSharedListGames() {
 
 export async function handleAddGameToSharedList(e) {
   e.preventDefault();
-  if (!activeSharedListId || !state.currentUser) return;
+  const session = await ensureValidSession();
+  if (!session || !activeSharedListId) return;
 
   const selectEl = document.getElementById('shared-game-select');
   const appId = Number(selectEl.value);
@@ -433,7 +462,7 @@ export async function handleAddGameToSharedList(e) {
       app_id: appId,
       game_name: gameName,
       status: 'playing',
-      added_by: state.currentUser.id
+      added_by: session.user.id
     }, { onConflict: 'list_id,app_id' });
 
   if (error) {
@@ -447,6 +476,9 @@ export async function handleAddGameToSharedList(e) {
 }
 
 export async function updateSharedGameField(rowId, field, value) {
+  const session = await ensureValidSession();
+  if (!session) return;
+
   const { error } = await supabaseClient
     .from('shared_list_games')
     .update({ [field]: value })
@@ -460,6 +492,9 @@ export async function updateSharedGameField(rowId, field, value) {
 }
 
 export async function removeSharedGame(rowId) {
+  const session = await ensureValidSession();
+  if (!session) return;
+
   const { error } = await supabaseClient
     .from('shared_list_games')
     .delete()
@@ -483,11 +518,11 @@ function renderSharedListGames() {
   }
 
   container.innerHTML = sharedListGames.map(item => {
-    const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${item.app_id}/header.jpg`;
+    const safeAppId = Number(item.app_id) || 0;
+    const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${safeAppId}/header.jpg`;
 
-    // Vzájemný progres všech členů party pro tuto hru
     const memberProgressHtml = partyMembers.map(member => {
-      const mGame = partyMemberGames.find(g => g.user_id === member.id && Number(g.app_id) === Number(item.app_id));
+      const mGame = partyMemberGames.find(g => g.user_id === member.id && Number(g.app_id) === safeAppId);
       if (!mGame) {
         return `
           <div class="flex items-center justify-between text-xs bg-steam-bg/70 px-3 py-2 rounded-lg border border-steam-border/60">
@@ -522,7 +557,7 @@ function renderSharedListGames() {
       <div class="bg-steam-card border border-steam-border rounded-2xl p-4 flex flex-col lg:flex-row gap-4">
         <div class="w-full lg:w-56 shrink-0">
           <img src="${headerImg}" alt="${escapeHtml(item.game_name)}"
-            onerror="handleImgError(this, ${item.app_id}, '${escapeHtml(item.game_name).replace(/'/g, "\\'")}', false)"
+            onerror="handleImgError(this, ${safeAppId}, '${escapeHtml(item.game_name).replace(/'/g, "\\'")}', false)"
             class="w-full aspect-[460/215] object-cover rounded-xl bg-steam-bg border border-steam-border" />
           <div class="mt-2.5 flex items-center justify-between gap-2">
             <select onchange="updateSharedGameField('${item.id}', 'status', this.value)"
@@ -542,7 +577,7 @@ function renderSharedListGames() {
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
               <h4 class="font-bold text-base text-white truncate">${escapeHtml(item.game_name)}</h4>
-              <a href="https://store.steampowered.com/app/${item.app_id}" target="_blank" rel="noopener" class="text-[11px] text-slate-400 hover:text-sky-400 shrink-0">Steam ↗</a>
+              <a href="https://store.steampowered.com/app/${safeAppId}" target="_blank" rel="noopener" class="text-[11px] text-slate-400 hover:text-sky-400 shrink-0">Steam ↗</a>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">

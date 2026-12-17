@@ -2,24 +2,41 @@ import { supabaseClient, state, showToast } from './state.js';
 import { ensureUserProfile } from './profile.js';
 import { loadUserData } from './library.js';
 
+export async function getActiveSession() {
+  const { data: { session }, error } = await supabaseClient.auth.getSession();
+  if (error) {
+    return state.session || null;
+  }
+  state.session = session || null;
+  if (session?.user) {
+    state.currentUser = session.user;
+  }
+  return session || null;
+}
+
 export function showAuthScreen() {
+  state.session = null;
   state.currentUser = null;
   state.userProfile = null;
-  document.getElementById('app-screen').classList.add('hidden');
-  document.getElementById('auth-screen').classList.remove('hidden');
+  document.getElementById('profile-modal')?.classList.add('hidden');
+  document.getElementById('public-profile-modal')?.classList.add('hidden');
+  document.getElementById('app-screen')?.classList.add('hidden');
+  document.getElementById('auth-screen')?.classList.remove('hidden');
 }
 
 export async function initAuthenticatedUser(user) {
   state.currentUser = user;
-  document.getElementById('auth-screen').classList.add('hidden');
-  document.getElementById('app-screen').classList.remove('hidden');
+  document.getElementById('auth-screen')?.classList.add('hidden');
+  document.getElementById('app-screen')?.classList.remove('hidden');
 
   await ensureUserProfile(user);
 
   const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
   if (savedSteamUrl) {
-    document.getElementById('steam-url-input').value = savedSteamUrl;
-    document.getElementById('steam-url-input-mobile').value = savedSteamUrl;
+    const desktopInput = document.getElementById('steam-url-input');
+    const mobileInput = document.getElementById('steam-url-input-mobile');
+    if (desktopInput) desktopInput.value = savedSteamUrl;
+    if (mobileInput) mobileInput.value = savedSteamUrl;
   }
 
   await loadUserData();
@@ -64,13 +81,17 @@ export async function handleAuthSubmit(e) {
       });
       if (error) throw error;
       if (data.session) {
+        state.session = data.session;
         showToast('Účet vytvořen! Vítej ve SteamVault.', 'success');
       } else {
         showToast('Registrace proběhla! Zkontroluj e-mail pro potvrzení účtu.', 'success');
       }
     } else {
-      const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
+      if (data?.session) {
+        state.session = data.session;
+      }
       showToast('Úspěšně přihlášeno.', 'success');
     }
   } catch (err) {
@@ -82,8 +103,14 @@ export async function handleAuthSubmit(e) {
 }
 
 export async function handleLogout() {
-  await supabaseClient.auth.signOut();
+  const { error } = await supabaseClient.auth.signOut();
+  if (error) {
+    showToast('Chyba při odhlašování: ' + error.message, 'error');
+    return;
+  }
   state.session = null;
+  state.currentUser = null;
+  state.userProfile = null;
   state.userGames = [];
   state.customLists = [];
   state.listItems = [];
@@ -94,18 +121,18 @@ export async function handleLogout() {
 export function initAuthListeners() {
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
     state.session = session || null;
+
     if (session && session.user) {
       if (!state.currentUser || state.currentUser.id !== session.user.id) {
         await initAuthenticatedUser(session.user);
       }
-    } else if (event === 'SIGNED_OUT') {
+    } else if (event === 'SIGNED_OUT' || !session) {
       showAuthScreen();
     }
   });
 
   (async function initAuth() {
-    const { data: { session } } = await supabaseClient.auth.getSession();
-    state.session = session || null;
+    const session = await getActiveSession();
     if (session && session.user) {
       if (!state.currentUser) {
         await initAuthenticatedUser(session.user);

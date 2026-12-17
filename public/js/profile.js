@@ -1,4 +1,19 @@
 import { supabaseClient, state, escapeHtml, showToast } from './state.js';
+import { getActiveSession } from './auth.js';
+
+function sanitizeImageUrl(url, fallbackUrl) {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return fallbackUrl;
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('./')
+  ) {
+    return trimmed;
+  }
+  return fallbackUrl;
+}
 
 export async function ensureUserProfile(user) {
   const defaultName = user.user_metadata?.username || user.email.split('@')[0];
@@ -37,14 +52,16 @@ export function updateHeaderProfileUI() {
   const name = state.userProfile?.username || state.currentUser?.user_metadata?.username || state.currentUser?.email?.split('@')[0] || 'Hráč';
   document.getElementById('user-display-name').textContent = name;
   const avatarEl = document.getElementById('header-avatar');
-  avatarEl.src = state.userProfile?.avatar_url || `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
+  const fallbackAvatar = `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
+  avatarEl.src = sanitizeImageUrl(state.userProfile?.avatar_url, fallbackAvatar);
 }
 
 export function openProfileModal() {
   if (!state.currentUser) return;
   const name = state.userProfile?.username || state.currentUser.email.split('@')[0];
-  const avatarUrl = state.userProfile?.avatar_url || `https://placehold.co/120x120/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
-  const bannerUrl = state.userProfile?.banner_url || '';
+  const fallbackAvatar = `https://placehold.co/120x120/182032/38bdf8?text=${encodeURIComponent(name.slice(0, 2).toUpperCase())}`;
+  const avatarUrl = sanitizeImageUrl(state.userProfile?.avatar_url, fallbackAvatar);
+  const bannerUrl = sanitizeImageUrl(state.userProfile?.banner_url, '');
   const bio = state.userProfile?.bio || '';
 
   document.getElementById('profile-username-display').textContent = name;
@@ -56,6 +73,7 @@ export function openProfileModal() {
     bannerImg.src = bannerUrl;
     bannerImg.classList.remove('hidden');
   } else {
+    bannerImg.removeAttribute('src');
     bannerImg.classList.add('hidden');
   }
 
@@ -63,7 +81,7 @@ export function openProfileModal() {
 
   document.getElementById('edit-profile-username').value = name;
   document.getElementById('edit-profile-avatar').value = state.userProfile?.avatar_url || '';
-  document.getElementById('edit-profile-banner').value = bannerUrl;
+  document.getElementById('edit-profile-banner').value = state.userProfile?.banner_url || '';
   document.getElementById('edit-profile-bio').value = bio;
   document.getElementById('profile-edit-form').classList.add('hidden');
 
@@ -114,7 +132,11 @@ export function toggleProfileEdit() {
 
 export async function handleSaveProfile(e) {
   e.preventDefault();
-  if (!state.currentUser) return;
+  const session = await getActiveSession();
+  if (!session?.user) {
+    showToast('Přihlášení vypršelo. Přihlas se prosím znovu.', 'error');
+    return;
+  }
 
   const username = document.getElementById('edit-profile-username').value.trim();
   const avatar_url = document.getElementById('edit-profile-avatar').value.trim();
@@ -124,7 +146,7 @@ export async function handleSaveProfile(e) {
   const { data, error } = await supabaseClient
     .from('profiles')
     .upsert({
-      id: state.currentUser.id,
+      id: session.user.id,
       username,
       avatar_url,
       banner_url,
