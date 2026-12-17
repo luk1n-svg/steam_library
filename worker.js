@@ -116,11 +116,11 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: AI odhad času do 100 % (Gemini API)
+    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry (Gemini API)
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const { gameName } = await request.json();
-        if (!gameName) {
+        if (!gameName || typeof gameName !== "string") {
           return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
         }
 
@@ -131,7 +131,11 @@ export default {
           );
         }
 
-        const prompt = `Kolik hodin v průměru trvá získat 100 % achievementů (Completionist / Platinum) ve hře "${gameName}"? Odpověz POUZE jedním kladným celým číslem (bez textu, bez jednotek, bez teček).`;
+        const prompt = [
+          `Odhadni průměrný počet hodin potřebných k získání 100 % achievementů / platiny ve hře "${gameName.trim()}".`,
+          `Pokud neznáš přesné statistiky, proveď kvalifikovaný odhad podle typu a žánru hry (např. krátká indie/logická hra ~4-12 h, lineární příběhová akce ~15-30 h, RPG/open-world/soulslike ~50-120 h, rozsáhlé grind/MMO/strategie ~150+ h).`,
+          `Nikdy neodpovídej "nevím" ani rozsahem. Vrať POUZE jedno kladné celé číslo (např. 24).`
+        ].join(" ");
 
         const geminiRes = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
@@ -141,8 +145,8 @@ export default {
             body: JSON.stringify({
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: {
-                temperature: 0.1,
-                maxOutputTokens: 64,
+                temperature: 0.2,
+                maxOutputTokens: 32,
                 thinkingConfig: { thinkingBudget: 0 }
               }
             })
@@ -158,9 +162,12 @@ export default {
         }
 
         const geminiData = await geminiRes.json();
-        const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const match = rawText.match(/\d+(\.\d+)?/);
-        const hours = match ? Math.max(1, Math.round(Number(match[0]))) : null;
+        const rawText = (geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        const match = rawText.match(/\d+/);
+        const parsedHours = match ? Number(match[0]) : NaN;
+        const hours = Number.isFinite(parsedHours) && parsedHours > 0
+          ? Math.min(2000, Math.round(parsedHours))
+          : null;
 
         if (!hours) {
           return new Response(

@@ -30,6 +30,7 @@ export const state = {
   customLists: [],
   listItems: [],
   aiEstimates: {},
+  pendingAiAppIds: new Set(),
   activeFilter: 'all',
   selectedColor: '#38bdf8',
   activeAssignAppId: null,
@@ -101,26 +102,58 @@ export async function fetchAiEstimateForGame(appId, gameName) {
     return state.aiEstimates[appId];
   }
 
-  const res = await fetch('/api/estimate-platinum', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ gameName })
-  });
+  state.pendingAiAppIds = state.pendingAiAppIds || new Set();
+  if (state.pendingAiAppIds.has(appId)) {
+    return null;
+  }
 
-  if (!res.ok) return null;
-  const data = await res.json();
-  if (!data.hours) return null;
+  state.pendingAiAppIds.add(appId);
+  try {
+    const res = await fetch('/api/estimate-platinum', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameName })
+    });
 
-  state.aiEstimates = state.aiEstimates || {};
-  state.aiEstimates[appId] = Number(data.hours);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hours = Number(data?.hours);
+    if (!Number.isFinite(hours) || hours <= 0) return null;
 
-  await supabaseClient.from('game_ai_estimates').upsert({
-    app_id: appId,
-    game_name: gameName,
-    completionist_hours: Number(data.hours)
-  });
+    state.aiEstimates = state.aiEstimates || {};
+    state.aiEstimates[appId] = hours;
 
-  return Number(data.hours);
+    await supabaseClient.from('game_ai_estimates').upsert({
+      app_id: appId,
+      game_name: gameName,
+      completionist_hours: hours
+    });
+
+    return hours;
+  } finally {
+    state.pendingAiAppIds.delete(appId);
+  }
+}
+
+export async function prefetchAiEstimates(games, { concurrency = 3, onProgress } = {}) {
+  const queue = (games || []).filter(
+    g => g && !g.is_platinum && !state.aiEstimates?.[g.app_id] && !state.pendingAiAppIds?.has(g.app_id)
+  );
+  if (queue.length === 0) return;
+
+  let index = 0;
+  async function worker() {
+    while (index < queue.length) {
+      const game = queue[index++];
+      const hours = await fetchAiEstimateForGame(game.app_id, game.name).catch(() => null);
+      if (hours && typeof onProgress === 'function') {
+        onProgress(game, hours);
+      }
+    }
+  }
+
+  const runners = Array.from({ length: Math.min(concurrency, queue.length) }, () => worker());
+  await Promise.all(runners);
 }
 
 export function estimateRemainingHours(game) {
@@ -132,23 +165,25 @@ export function estimateRemainingHours(game) {
     return { status: 'done', label: 'Hotovo', hours: 0, source: 'done' };
   }
 
-  // 1. Primárně AI odhad (funguje i při 0 hodinách a 0 achievementech!)
+  // 1. Primárně AI odhad (funguje i při 0 hodinách a 0 achievementech)
   const aiTotal = state.aiEstimates?.[game.app_id];
   if (aiTotal && aiTotal > 0) {
-    const remaining = aiTotal - played;
-    if (remaining > 0) {
-      const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
-      return { status: 'ok', label: `~${rounded} h`, hours: remaining, totalAi: aiTotal, source: 'ai' };
-    }
+    const remaining = Math.max(0.5, aiTotal - played);
+    const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
+    return { status: 'ok', label: `~${rounded} h`, hours: remaining, totalAi: aiTotal, source: 'ai' };
   }
 
-  // 2. Záloha: pokud už máš nahráno víc než AI průměr nebo AI ještě není načtená
+  // 2. Záloha podle vlastního tempa, pokud už je něco odehráno a odemčeno
   const ratio = total > 0 ? unlocked / total : 0;
-  if (unlocked < 2 || ratio < 0.1 || played <= 0) {
-    return { status: 'low_data', label: 'Čeká na AI', hours: Infinity, source: 'none' };
+  if (unlocked >= 2 && ratio >= 0.1 && played > 0) {
+    const remaining = (played / unlocked) * (total - unlocked) * 1.15;
+    const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
+    return { status: 'ok', label: `~${rounded} h`, hours: remaining, source: 'linear' };
   }
 
-  const remaining = (played / unlocked) * (total - unlocked) * 1.15;
-  const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
-  return { status: 'ok', label: `~${rounded} h`, hours: remaining, source: 'linear' };
+  if (state.pendingAiAppIds?.has(game.app_id)) {
+    return { status: 'loading', label: 'Načítám AI...', hours: Infinity, source: 'ai_pending' };
+  }
+
+  return { status: 'low_data', label: 'Bez odhadu', hours: Infinity, source: 'none' };
 }

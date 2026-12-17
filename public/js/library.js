@@ -1,4 +1,4 @@
-import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours, loadAiEstimates, fetchAiEstimateForGame } from './state.js';
+import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours, loadAiEstimates, fetchAiEstimateForGame, prefetchAiEstimates } from './state.js';
 import { renderAchievementsTable } from './achievements.js';
 
 export async function loadUserData() {
@@ -476,25 +476,15 @@ export function renderGames() {
 
       summaryBanner.classList.remove('hidden');
 
-      // Automatické dotažení AI odhadů pro hry v seznamu, které je ještě nemají
+      // Automatické dávkové dotažení AI odhadů pro hry v seznamu, které je ještě nemají
       const missingAiGames = filtered.filter(
         g => !g.is_platinum && !state.aiEstimates?.[g.app_id]
       );
 
       if (missingAiGames.length > 0) {
-        window.__fetchingAiIds = window.__fetchingAiIds || new Set();
-        missingAiGames.forEach(g => {
-          if (window.__fetchingAiIds.has(g.app_id)) return;
-          window.__fetchingAiIds.add(g.app_id);
-
-          fetchAiEstimateForGame(g.app_id, g.name)
-            .then(hours => {
-              if (hours) renderGames();
-            })
-            .catch(() => {})
-            .finally(() => {
-              window.__fetchingAiIds.delete(g.app_id);
-            });
+        prefetchAiEstimates(missingAiGames, {
+          concurrency: 3,
+          onProgress: () => renderGames()
         });
       }
     } else {
@@ -564,8 +554,8 @@ export function renderGames() {
             ${game.achievements_total > 0 ? `<span>• 🏆 ${game.achievements_unlocked}/${game.achievements_total}</span>` : ''}
             ${est.status === 'ok'
               ? `<span class="text-sky-400 font-semibold" title="${estTitle}">• ⏳ ${est.label} do 100 %</span>`
-              : (est.status === 'low_data' && isCustomList
-                ? `<span class="text-slate-500 italic" title="Čekám na AI odhad ze serveru">• ⏳ ${est.label}</span>`
+              : ((est.status === 'loading' || est.status === 'low_data') && isCustomList
+                ? `<span class="text-slate-500 italic" title="Odhad podle typu a žánru hry přes AI">• ⏳ ${est.label}</span>`
                 : '')
             }
           </div>
