@@ -55,14 +55,15 @@ export async function handleCreateParty(e) {
   if (!name || !state.currentUser) return;
 
   const { data: { session } } = await supabaseClient.auth.getSession();
-  if (!session) {
+  const activeSession = session || state.session;
+  if (!activeSession) {
     showToast('Přihlášení vypršelo. Odhlas se a přihlas znovu.', 'error');
     return;
   }
 
   const { data: party, error: pErr } = await supabaseClient
     .from('parties')
-    .insert({ name, created_by: session.user.id })
+    .insert({ name, created_by: activeSession.user.id })
     .select()
     .single();
 
@@ -73,7 +74,7 @@ export async function handleCreateParty(e) {
 
   const { error: mErr } = await supabaseClient
     .from('party_members')
-    .insert({ party_id: party.id, user_id: session.user.id, role: 'owner' });
+    .insert({ party_id: party.id, user_id: activeSession.user.id, role: 'owner' });
 
   if (mErr) {
     showToast('Chyba při přidání zakladatele do party: ' + mErr.message, 'error');

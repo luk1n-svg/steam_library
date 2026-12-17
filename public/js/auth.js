@@ -83,6 +83,7 @@ export async function handleAuthSubmit(e) {
 
 export async function handleLogout() {
   await supabaseClient.auth.signOut();
+  state.session = null;
   state.userGames = [];
   state.customLists = [];
   state.listItems = [];
@@ -92,6 +93,7 @@ export async function handleLogout() {
 
 export function initAuthListeners() {
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
+    state.session = session || null;
     if (session && session.user) {
       if (!state.currentUser || state.currentUser.id !== session.user.id) {
         await initAuthenticatedUser(session.user);
@@ -103,6 +105,7 @@ export function initAuthListeners() {
 
   (async function initAuth() {
     const { data: { session } } = await supabaseClient.auth.getSession();
+    state.session = session || null;
     if (session && session.user) {
       if (!state.currentUser) {
         await initAuthenticatedUser(session.user);
