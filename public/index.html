@@ -251,6 +251,31 @@
           </div>
         </div>
 
+                <!-- SOUHRN PRO VLASTNÍ SEZNAMY (např. Chci vyplatinovat) -->
+        <div id="list-summary-banner" class="hidden mb-6 bg-gradient-to-r from-steam-surface to-sky-950/30 border border-sky-500/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-lg">
+              🎯
+            </div>
+            <div>
+              <div class="text-[11px] uppercase tracking-wider font-semibold text-sky-400">Odhad do dokončení seznamu</div>
+              <div id="list-summary-subtitle" class="text-xs text-slate-400">Součet pro hry v tomto seznamu</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3 sm:gap-5">
+            <div class="bg-steam-bg/90 border border-steam-border rounded-xl px-4 py-2 text-right">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Odhadovaný čas</div>
+              <div id="list-summary-hours" class="text-lg sm:text-xl font-extrabold text-sky-400">~0 h</div>
+            </div>
+
+            <div class="bg-steam-bg/90 border border-amber-500/30 rounded-xl px-4 py-2 text-right">
+              <div class="text-[10px] uppercase tracking-wider text-amber-300/80">Chybějící achievementy</div>
+              <div id="list-summary-missing" class="text-lg sm:text-xl font-extrabold text-amber-400">0</div>
+            </div>
+          </div>
+        </div>
+
         <div id="loading-state" class="hidden py-20 text-center">
           <div class="inline-block w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin mb-3"></div>
           <p class="text-sm text-slate-400">Synchronizuji data s cloudem...</p>

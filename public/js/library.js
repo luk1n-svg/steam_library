@@ -1,4 +1,4 @@
-import { supabaseClient, state, escapeHtml, showToast } from './state.js';
+import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours } from './state.js';
 import { renderAchievementsTable } from './achievements.js';
 
 export async function loadUserData() {
@@ -88,7 +88,10 @@ export async function handleSteamImport(e) {
 
     if (upsertError) throw upsertError;
 
-    const playedGames = baseRows.filter(g => Number(g.playtime_hours) > 0);
+    const hasAnyPlaytime = baseRows.some(g => Number(g.playtime_hours) > 0);
+    const playedGames = hasAnyPlaytime
+      ? baseRows.filter(g => Number(g.playtime_hours) > 0)
+      : baseRows.slice(0, 70);
     const batchSize = 35;
 
     for (let i = 0; i < playedGames.length; i += batchSize) {
@@ -422,6 +425,43 @@ export function renderGames() {
     filtered.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
   }
 
+  // Zobrazení souhrnu pro vlastní seznamy (např. "Chci vyplatinovat")
+  const summaryBanner = document.getElementById('list-summary-banner');
+  const isCustomList = state.activeFilter !== 'all' && state.activeFilter !== 'platinum';
+
+  if (summaryBanner) {
+    if (isCustomList && filtered.length > 0) {
+      let totalEstHours = 0;
+      let totalMissingAch = 0;
+      let gamesWithEst = 0;
+
+      filtered.forEach(g => {
+        const unlocked = Number(g.achievements_unlocked || 0);
+        const total = Number(g.achievements_total || 0);
+        if (!g.is_platinum && total > unlocked) {
+          totalMissingAch += (total - unlocked);
+        }
+        const est = estimateRemainingHours(g);
+        if (est.status === 'ok' && Number.isFinite(est.hours)) {
+          totalEstHours += est.hours;
+          gamesWithEst++;
+        }
+      });
+
+      const roundedTotal = totalEstHours < 10 ? totalEstHours.toFixed(1) : Math.round(totalEstHours);
+      document.getElementById('list-summary-hours').textContent = gamesWithEst > 0 ? `~${roundedTotal} h` : '—';
+      document.getElementById('list-summary-missing').textContent = totalMissingAch;
+      document.getElementById('list-summary-subtitle').textContent =
+        gamesWithEst < filtered.filter(g => !g.is_platinum && g.achievements_total > 0).length
+          ? `Spočítáno z ${gamesWithEst} rozehraných her s dostatkem dat`
+          : `Celkem pro ${filtered.length} ${filtered.length === 1 ? 'hru' : filtered.length < 5 ? 'hry' : 'her'} v seznamu`;
+
+      summaryBanner.classList.remove('hidden');
+    } else {
+      summaryBanner.classList.add('hidden');
+    }
+  }
+
   if (filtered.length === 0) {
     grid.classList.add('hidden');
     emptyState.classList.remove('hidden');
@@ -433,6 +473,7 @@ export function renderGames() {
   grid.innerHTML = '';
 
   filtered.forEach(game => {
+    const est = estimateRemainingHours(game);
     const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`;
     const assignedLists = state.customLists.filter(l => state.listItems.some(i => i.list_id === l.id && i.app_id === game.app_id));
 
@@ -474,9 +515,15 @@ export function renderGames() {
       <div class="p-4 flex-1 flex flex-col justify-between gap-3">
         <div>
           <h3 class="font-bold text-sm text-white line-clamp-1" title="${escapeHtml(game.name)}">${escapeHtml(game.name)}</h3>
-          <div class="flex items-center gap-3 mt-1 text-xs text-slate-400">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-xs text-slate-400">
             <span>⏱️ ${game.playtime_hours} hod.</span>
             ${game.achievements_total > 0 ? `<span>• 🏆 ${game.achievements_unlocked}/${game.achievements_total}</span>` : ''}
+            ${est.status === 'ok'
+              ? `<span class="text-sky-400 font-semibold" title="Odhadovaný čas do 100 % podle tvého dosavadního tempa">• ⏳ ${est.label} do 100 %</span>`
+              : (est.status === 'low_data' && isCustomList
+                ? `<span class="text-slate-500 italic" title="Pro přesný odhad je potřeba mít splněno alespoň 10 % achievementů (min. 2)">• ⏳ Málo dat</span>`
+                : '')
+            }
           </div>
           ${game.note ? `<p class="mt-2 text-[11px] text-slate-300 bg-steam-bg/80 border border-steam-border/70 rounded-lg px-2.5 py-1.5 line-clamp-2">📝 ${escapeHtml(game.note)}</p>` : ''}
         </div>
