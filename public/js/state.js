@@ -16,6 +16,7 @@ export const state = {
   userGames: [],
   customLists: [],
   listItems: [],
+  aiEstimates: {},
   activeFilter: 'all',
   selectedColor: '#38bdf8',
   activeAssignAppId: null,
@@ -68,9 +69,6 @@ export function handleImgError(img, appId, gameName, isSmall = false) {
     img.src = fallbacks[step];
   }
 }
-
-// Přidej do objektu state (nahoru v state.js):
-// aiEstimates: {},
 
 export async function loadAiEstimates() {
   const { data, error } = await supabaseClient
@@ -141,4 +139,3 @@ export function estimateRemainingHours(game) {
   const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
   return { status: 'ok', label: `~${rounded} h`, hours: remaining, source: 'linear' };
 }
-

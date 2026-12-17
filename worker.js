@@ -116,67 +116,64 @@ export default {
       }
     }
 
-    if (url.pathname === '/api/estimate-platinum' && request.method === 'POST') {
-  try {
-    const { gameName } = await request.json();
-    if (!gameName) {
-      return new Response(JSON.stringify({ error: 'Chybí název hry.' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
+    // 3. ENDPOINT: AI odhad času do 100 % (Gemini API)
+    if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
+      try {
+        const { gameName } = await request.json();
+        if (!gameName) {
+          return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
+        }
 
-    if (!env.GEMINI_API_KEY) {
-      return new Response(JSON.stringify({ error: 'Chybí GEMINI_API_KEY v nastavení Cloudflare.' }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
+        if (!env.GEMINI_API_KEY) {
+          return new Response(
+            JSON.stringify({ error: "Chybí GEMINI_API_KEY v nastavení Cloudflare." }),
+            { status: 500, headers: corsHeaders }
+          );
+        }
 
-    const prompt = `Kolik hodin v průměru trvá získat 100 % achievementů (Completionist / Platinum) ve hře "${gameName}"? Odpověz POUZE jedním kladným celým číslem (bez textu, bez jednotek, bez teček).`;
+        const prompt = `Kolik hodin v průměru trvá získat 100 % achievementů (Completionist / Platinum) ve hře "${gameName}"? Odpověz POUZE jedním kladným celým číslem (bez textu, bez jednotek, bez teček).`;
 
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 16 }
-        })
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.1,
+                maxOutputTokens: 64,
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            })
+          }
+        );
+
+        if (!geminiRes.ok) {
+          const errText = await geminiRes.text();
+          return new Response(
+            JSON.stringify({ error: "Chyba Gemini API", details: errText }),
+            { status: 502, headers: corsHeaders }
+          );
+        }
+
+        const geminiData = await geminiRes.json();
+        const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const match = rawText.match(/\d+(\.\d+)?/);
+        const hours = match ? Math.max(1, Math.round(Number(match[0]))) : null;
+
+        if (!hours) {
+          return new Response(
+            JSON.stringify({ error: "AI nevrátila platné číslo.", rawText }),
+            { status: 422, headers: corsHeaders }
+          );
+        }
+
+        return new Response(JSON.stringify({ hours }), { status: 200, headers: corsHeaders });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: corsHeaders });
       }
-    );
-
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      return new Response(JSON.stringify({ error: 'Chyba Gemini API', details: errText }), {
-        status: 502,
-        headers: { 'Content-Type': 'application/json' }
-      });
     }
-
-    const geminiData = await geminiRes.json();
-    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const match = rawText.match(/\d+(\.\d+)?/);
-    const hours = match ? Math.max(1, Math.round(Number(match[0]))) : null;
-
-    if (!hours) {
-      return new Response(JSON.stringify({ error: 'AI nevrátila platné číslo.', rawText }), {
-        status: 422,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
-
-    return new Response(JSON.stringify({ hours }), {
-      headers: { 'Content-Type': 'application/json' }
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' }
-    });
-  }
-}
 
     return env.ASSETS.fetch(request);
   }
