@@ -49,6 +49,43 @@ export async function selectParty(partyId) {
 }
 
 export async function handleCreateParty(e) {
+  export async function handleCreateParty(e) {
+  e.preventDefault();
+  const input = document.getElementById('new-party-name');
+  const name = input.value.trim();
+  if (!name || !state.currentUser) return;
+
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (!session) {
+    showToast('Přihlášení vypršelo. Odhlas se a přihlas znovu.', 'error');
+    return;
+  }
+
+  const { data: party, error: pErr } = await supabaseClient
+    .from('parties')
+    .insert({ name, created_by: session.user.id })
+    .select()
+    .single();
+
+  if (pErr) {
+    showToast('Chyba při vytváření party: ' + pErr.message, 'error');
+    return;
+  }
+
+  const { error: mErr } = await supabaseClient
+    .from('party_members')
+    .insert({ party_id: party.id, user_id: session.user.id, role: 'owner' });
+
+  if (mErr) {
+    showToast('Chyba při přidání zakladatele do party: ' + mErr.message, 'error');
+    return;
+  }
+
+  input.value = '';
+  activePartyId = party.id;
+  showToast(`Parta "${name}" byla vytvořena!`, 'success');
+  await loadPartiesData();
+}
   e.preventDefault();
   const input = document.getElementById('new-party-name');
   const name = input.value.trim();
