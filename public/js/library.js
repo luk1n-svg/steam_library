@@ -1,6 +1,73 @@
 import { supabaseClient, state, escapeHtml, showToast, estimateRemainingHours, loadAiEstimates, fetchAiEstimateForGame, prefetchAiEstimates } from './state.js';
 import { renderAchievementsTable } from './achievements.js';
 
+let activeDetailAppId = null;
+let activeDetailAchievements = [];
+
+function getSteamIdStorageKey() {
+  return state.currentUser ? `steam_id_${state.currentUser.id}` : 'steam_id_guest';
+}
+
+function getStoredSteamId() {
+  const fromState = state.steamId || state.currentUser?.user_metadata?.steam_id;
+  if (fromState) return String(fromState);
+  return localStorage.getItem(getSteamIdStorageKey()) || '';
+}
+
+function getCustomHoursKey(appId) {
+  const uid = state.currentUser?.id || 'guest';
+  return `tc_custom_hours_${uid}_${appId}`;
+}
+
+function getCustomPlatinumHours(appId) {
+  const raw = localStorage.getItem(getCustomHoursKey(appId));
+  if (raw === null || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function setCustomPlatinumHours(appId, hours) {
+  const key = getCustomHoursKey(appId);
+  if (!hours || !Number.isFinite(hours) || hours <= 0) {
+    localStorage.removeItem(key);
+  } else {
+    localStorage.setItem(key, String(hours));
+  }
+}
+
+function getEffectiveEstimate(game) {
+  const customTotal = getCustomPlatinumHours(game.app_id);
+  if (customTotal !== null) {
+    const played = Number(game.playtime_hours || 0);
+    const remaining = Math.max(0.5, customTotal - played);
+    return {
+      status: 'ok',
+      source: 'custom',
+      totalCustom: customTotal,
+      hours: remaining,
+      label: `~${remaining < 10 ? remaining.toFixed(1) : Math.round(remaining)} h`
+    };
+  }
+  return estimateRemainingHours(game);
+}
+
+function buildGoogleGuideUrl(gameName, achName) {
+  const q = `${gameName} "${achName}" achievement guide`;
+  return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+}
+
+function buildGoogleAiGuideUrl(gameName, achName) {
+  const q = `${gameName} ${achName} achievement guide walkthrough tips`;
+  return `https://www.google.com/search?udm=50&q=${encodeURIComponent(q)}`;
+}
+
+function formatDateCs(isoOrTs) {
+  if (!isoOrTs) return '';
+  const d = typeof isoOrTs === 'number' ? new Date(isoOrTs * 1000) : new Date(isoOrTs);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
 export async function loadUserData() {
   if (!state.currentUser) return;
   document.getElementById('loading-state').classList.remove('hidden');
@@ -64,6 +131,11 @@ export async function handleSteamImport(e) {
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || 'Chyba při stahování knihovny.');
+    }
+
+    if (result.steamId) {
+      state.steamId = String(result.steamId);
+      localStorage.setItem(getSteamIdStorageKey(), String(result.steamId));
     }
 
     const existingMap = new Map(state.userGames.map(g => [g.app_id, g]));
@@ -147,7 +219,242 @@ export async function handleSteamImport(e) {
   }
 }
 
-export async function togglePlatinum(appId) {
+export async function openGameDetailModal(appId) {
+  const game = state.userGames.find(g => g.app_id === appId);
+  if (!game) return;
+
+  activeDetailAppId = appId;
+  activeDetailAchievements = [];
+
+  const modal = document.getElementById('game-detail-modal');
+  const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`;
+
+  document.getElementById('detail-banner-img').src = headerImg;
+  document.getElementById('detail-title').textContent = game.name;
+  document.getElementById('detail-appid').textContent = `AppID: ${game.app_id}`;
+  document.getElementById('detail-steam-link').href = `https://store.steampowered.com/app/${game.app_id}`;
+  document.getElementById('detail-custom-hours-input').value = getCustomPlatinumHours(game.app_id) ?? '';
+
+  syncDetailHeaderStats(game);
+  modal.classList.remove('hidden');
+
+  await refreshGameAchievements(appId, { silent: true });
+}
+
+function syncDetailHeaderStats(game) {
+  const unlocked = Number(game.achievements_unlocked || 0);
+  const total = Number(game.achievements_total || 0);
+  const pct = total > 0 ? Math.round((unlocked / total) * 100) : (game.is_platinum ? 100 : 0);
+  const lastDate = formatDateCs(game.last_achievement_at);
+
+  document.getElementById('detail-playtime').textContent = `${game.playtime_hours} hod.`;
+  document.getElementById('detail-ach-count').textContent = total > 0 ? `${unlocked} / ${total}` : 'Bez ach.';
+  document.getElementById('detail-progress-pct').textContent = `${pct} %`;
+  document.getElementById('detail-progress-bar').style.width = `${pct}%`;
+  document.getElementById('detail-progress-bar').className =
+    `h-full transition-all ${pct === 100 ? 'bg-amber-400' : 'bg-sky-400'}`;
+  document.getElementById('detail-last-ach').textContent = lastDate ? `Poslední: ${lastDate}` : '';
+
+  const platBtn = document.getElementById('detail-platinum-btn');
+  platBtn.className = `px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+    game.is_platinum
+      ? 'bg-amber-400 text-slate-950 border-amber-300'
+      : 'bg-steam-bg text-slate-200 border-steam-border hover:border-amber-400/60'
+  }`;
+  platBtn.textContent = game.is_platinum ? '🏆 100 % Vyplatinováno' : '🏆 Označit 100 %';
+}
+
+export function closeGameDetailModal() {
+  document.getElementById('game-detail-modal').classList.add('hidden');
+  activeDetailAppId = null;
+  activeDetailAchievements = [];
+}
+
+export function handleSaveDetailCustomHours() {
+  if (!activeDetailAppId) return;
+  const val = document.getElementById('detail-custom-hours-input').value.trim();
+  const parsed = val === '' ? null : Number(val);
+
+  if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0)) {
+    showToast('Zadej kladný počet hodin.', 'error');
+    return;
+  }
+
+  setCustomPlatinumHours(activeDetailAppId, parsed);
+  renderGames();
+  showToast(parsed ? `Vlastní odhad nastaven na ${parsed} h.` : 'Vlastní odhad zrušen.', 'success');
+}
+
+export async function refreshGameAchievements(appId = activeDetailAppId, options = {}) {
+  if (!appId) return;
+  const game = state.userGames.find(g => g.app_id === appId);
+  if (!game) return;
+
+  const steamId = getStoredSteamId();
+  const refreshBtn = document.getElementById('detail-refresh-ach-btn');
+  const listEl = document.getElementById('detail-achievements-list');
+
+  if (!steamId) {
+    listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400 bg-steam-bg border border-steam-border rounded-xl">
+      Chybí uložené SteamID. Nejdříve klikni nahoře na <strong>Načíst knihovnu</strong>.
+    </div>`;
+    return;
+  }
+
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '↻ Obnovuji...';
+  }
+  if (!options.silent) {
+    listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">Stahuji achievementy ze Steamu...</div>`;
+  }
+
+  try {
+    const res = await fetch('/api/steam-game-achievements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ steamId, appId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Nepodařilo se načíst achievementy.');
+
+    activeDetailAchievements = Array.isArray(data.achievements) ? data.achievements : [];
+
+    const total = Number(data.achievements_total ?? game.achievements_total ?? 0);
+    const unlocked = Number(data.achievements_unlocked ?? game.achievements_unlocked ?? 0);
+    const lastAch = data.last_achievement_at || game.last_achievement_at || null;
+    const isAutoPlatinum = total > 0 && unlocked === total;
+
+    game.achievements_total = total;
+    game.achievements_unlocked = unlocked;
+    game.last_achievement_at = lastAch;
+    if (isAutoPlatinum) game.is_platinum = true;
+
+    if (state.currentUser) {
+      await supabaseClient
+        .from('user_games')
+        .update({
+          achievements_total: total,
+          achievements_unlocked: unlocked,
+          last_achievement_at: lastAch,
+          is_platinum: game.is_platinum
+        })
+        .eq('user_id', state.currentUser.id)
+        .eq('app_id', appId);
+    }
+
+    syncDetailHeaderStats(game);
+    updateCounters();
+    renderGames();
+    renderAchievementsTable();
+    renderDetailAchievementsList(game.name);
+
+    if (!options.silent) {
+      showToast(`Achievementy pro ${game.name} aktualizovány (${unlocked}/${total}).`, 'success');
+    }
+  } catch (err) {
+    listEl.innerHTML = `<div class="p-6 text-center text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl">
+      ${escapeHtml(err.message)}
+    </div>`;
+    if (!options.silent) showToast(err.message, 'error');
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '↻ Obnovit achievementy';
+    }
+  }
+}
+
+function renderDetailAchievementsList(gameName) {
+  const listEl = document.getElementById('detail-achievements-list');
+  const filterVal = document.getElementById('detail-ach-filter')?.value || 'all';
+  const searchVal = (document.getElementById('detail-ach-search')?.value || '').toLowerCase().trim();
+
+  let items = [...activeDetailAchievements];
+  if (filterVal === 'unlocked') items = items.filter(a => a.unlocked);
+  if (filterVal === 'locked') items = items.filter(a => !a.unlocked);
+  if (searchVal) {
+    items = items.filter(a =>
+      a.name.toLowerCase().includes(searchVal) ||
+      (a.description || '').toLowerCase().includes(searchVal)
+    );
+  }
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400 bg-steam-bg border border-steam-border rounded-xl">
+      Žádné achievementy neodpovídají filtru.
+    </div>`;
+    return;
+  }
+
+  const unlockedItems = items.filter(a => a.unlocked);
+  const lockedItems = items.filter(a => !a.unlocked);
+
+  const renderCard = (ach) => {
+    const iconHtml = ach.icon
+      ? `<img src="${escapeHtml(ach.icon)}" alt="" class="w-11 h-11 rounded-lg object-cover bg-steam-surface border border-steam-border shrink-0 ${ach.unlocked ? '' : 'grayscale opacity-70'}" />`
+      : `<div class="w-11 h-11 rounded-lg bg-steam-surface border border-steam-border flex items-center justify-center text-lg shrink-0">${ach.unlocked ? '🏆' : '🔒'}</div>`;
+
+    const guideActions = !ach.unlocked
+      ? `<div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <a href="${buildGoogleGuideUrl(gameName, ach.name)}" target="_blank" rel="noopener"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition">
+            Google Guide ↗
+          </a>
+          <a href="${buildGoogleAiGuideUrl(gameName, ach.name)}" target="_blank" rel="noopener"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/25 transition">
+            AI Guide ↗
+          </a>
+        </div>`
+      : `<span class="text-[11px] text-emerald-400 font-medium shrink-0">✓ ${formatDateCs(ach.unlocked_at) || 'Splněno'}</span>`;
+
+    return `
+      <div class="flex items-start justify-between gap-3 p-3 rounded-xl border ${
+        ach.unlocked
+          ? 'bg-emerald-950/20 border-emerald-500/30'
+          : 'bg-steam-bg/90 border-steam-border/80'
+      }">
+        <div class="flex items-start gap-3 min-w-0">
+          ${iconHtml}
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-semibold text-white flex items-center gap-1.5 flex-wrap">
+              <span>${escapeHtml(ach.name)}</span>
+              ${ach.hidden ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Skrytý</span>' : ''}
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5 break-words">
+              ${escapeHtml(ach.description || (ach.unlocked ? 'Odemčený achievement.' : 'Popis není veřejně dostupný.'))}
+            </p>
+          </div>
+        </div>
+        ${guideActions}
+      </div>
+    `;
+  };
+
+  let html = '';
+  if (unlockedItems.length > 0) {
+    html += `<div class="space-y-2">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Splněné (${unlockedItems.length})</div>
+      ${unlockedItems.map(renderCard).join('')}
+    </div>`;
+  }
+  if (lockedItems.length > 0) {
+    html += `<div class="space-y-2 mt-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Nesplněné (${lockedItems.length})</div>
+      ${lockedItems.map(renderCard).join('')}
+    </div>`;
+  }
+
+  listEl.innerHTML = html;
+}
+
+export function filterDetailAchievements() {
+  const game = state.userGames.find(g => g.app_id === activeDetailAppId);
+  renderDetailAchievementsList(game?.name || '');
+}
+
+export async function togglePlatinum(appId, event) {
+  if (event) event.stopPropagation();
   const game = state.userGames.find(g => g.app_id === appId);
   if (!game) return;
 
@@ -156,6 +463,7 @@ export async function togglePlatinum(appId) {
   updateCounters();
   renderGames();
   renderAchievementsTable();
+  if (activeDetailAppId === appId) syncDetailHeaderStats(game);
 
   const { error } = await supabaseClient
     .from('user_games')
@@ -168,13 +476,15 @@ export async function togglePlatinum(appId) {
     updateCounters();
     renderGames();
     renderAchievementsTable();
+    if (activeDetailAppId === appId) syncDetailHeaderStats(game);
     showToast('Chyba při ukládání změny.', 'error');
   } else {
     showToast(newState ? `🏆 ${game.name} označeno jako Vyplatinováno!` : `Odebráno z vyplatinovaných.`, 'success');
   }
 }
 
-export function openNoteModal(appId) {
+export function openNoteModal(appId, event) {
+  if (event) event.stopPropagation();
   state.activeNoteAppId = appId;
   const game = state.userGames.find(g => g.app_id === appId);
   if (!game) return;
@@ -283,7 +593,8 @@ export async function deleteCustomList(listId, event) {
   showToast('Seznam byl smazán.', 'info');
 }
 
-export function openAssignModal(appId) {
+export function openAssignModal(appId, event) {
+  if (event) event.stopPropagation();
   state.activeAssignAppId = appId;
   const game = state.userGames.find(g => g.app_id === appId);
   document.getElementById('assign-modal-title').textContent = game ? game.name : 'Zařadit hru';
@@ -445,7 +756,6 @@ export function renderGames() {
     filtered.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
   }
 
-  // Zobrazení souhrnu pro vlastní seznamy (např. "Chci vyplatinovat")
   const summaryBanner = document.getElementById('list-summary-banner');
   const isCustomList = state.activeFilter !== 'all' && state.activeFilter !== 'platinum';
 
@@ -461,7 +771,7 @@ export function renderGames() {
         if (!g.is_platinum && total > unlocked) {
           totalMissingAch += (total - unlocked);
         }
-        const est = estimateRemainingHours(g);
+        const est = getEffectiveEstimate(g);
         if (est.status === 'ok' && Number.isFinite(est.hours)) {
           totalEstHours += est.hours;
           gamesWithEst++;
@@ -478,9 +788,8 @@ export function renderGames() {
 
       summaryBanner.classList.remove('hidden');
 
-      // Automatické dávkové dotažení AI odhadů pro hry v seznamu, které je ještě nemají
       const missingAiGames = filtered.filter(
-        g => !g.is_platinum && !state.aiEstimates?.[g.app_id]
+        g => !g.is_platinum && getCustomPlatinumHours(g.app_id) === null && !state.aiEstimates?.[g.app_id]
       );
 
       if (missingAiGames.length > 0) {
@@ -505,12 +814,13 @@ export function renderGames() {
   grid.innerHTML = '';
 
   filtered.forEach(game => {
-    const est = estimateRemainingHours(game);
+    const est = getEffectiveEstimate(game);
     const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`;
     const assignedLists = state.customLists.filter(l => state.listItems.some(i => i.list_id === l.id && i.app_id === game.app_id));
 
     const card = document.createElement('div');
-    card.className = `group bg-steam-card border border-steam-border rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-xl ${game.is_platinum ? 'platinum-glow' : ''}`;
+    card.onclick = () => openGameDetailModal(game.app_id);
+    card.className = `group bg-steam-card border border-steam-border rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-sky-500/40 cursor-pointer ${game.is_platinum ? 'platinum-glow' : ''}`;
 
     const badgesHtml = assignedLists.map(l => `
       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-steam-bg border border-steam-border text-slate-200">
@@ -519,9 +829,11 @@ export function renderGames() {
       </span>
     `).join('');
 
-    const estTitle = est.source === 'ai'
-      ? `AI odhad celkem ~${est.totalAi} h (odečten tvůj odehraný čas)`
-      : 'Odhadovaný čas do 100 % podle tvého dosavadního tempa';
+    const estTitle = est.source === 'custom'
+      ? `Vlastní odhad celkem ~${est.totalCustom} h (odečten tvůj odehraný čas)`
+      : est.source === 'ai'
+        ? `AI odhad celkem ~${est.totalAi} h (odečten tvůj odehraný čas)`
+        : 'Odhadovaný čas do 100 % podle tvého dosavadního tempa';
 
     card.innerHTML = `
       <div class="relative aspect-[460/215] bg-steam-bg overflow-hidden">
@@ -537,7 +849,7 @@ export function renderGames() {
           </span>
         ` : ''}
 
-        <button onclick="togglePlatinum(${game.app_id})" title="${game.is_platinum ? 'Odebrat z vyplatinovaných' : 'Označit jako 100 % Vyplatinováno'}"
+        <button onclick="togglePlatinum(${game.app_id}, event)" title="${game.is_platinum ? 'Odebrat z vyplatinovaných' : 'Označit jako 100 % Vyplatinováno'}"
           class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg text-xs font-bold backdrop-blur-md border transition cursor-pointer flex items-center gap-1 ${
             game.is_platinum
               ? 'bg-amber-400/95 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30'
@@ -569,15 +881,15 @@ export function renderGames() {
         </div>
 
         <div class="pt-2 border-t border-steam-border/70 flex items-center justify-between gap-2">
-          <button onclick="openAssignModal(${game.app_id})"
+          <button onclick="openAssignModal(${game.app_id}, event)"
             class="text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer">
             + Seznam
           </button>
-          <button onclick="openNoteModal(${game.app_id})"
+          <button onclick="openNoteModal(${game.app_id}, event)"
             class="text-xs font-semibold text-amber-300/90 hover:text-amber-300 cursor-pointer">
             ★ Poznámka
           </button>
-          <a href="https://store.steampowered.com/app/${game.app_id}" target="_blank" rel="noopener"
+          <a href="https://store.steampowered.com/app/${game.app_id}" target="_blank" rel="noopener" onclick="event.stopPropagation()"
             class="text-[11px] text-slate-500 hover:text-slate-300 transition">
             Steam ↗
           </a>
@@ -587,3 +899,9 @@ export function renderGames() {
     grid.appendChild(card);
   });
 }
+
+window.openGameDetailModal = openGameDetailModal;
+window.closeGameDetailModal = closeGameDetailModal;
+window.refreshGameAchievements = refreshGameAchievements;
+window.filterDetailAchievements = filterDetailAchievements;
+window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;

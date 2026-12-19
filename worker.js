@@ -125,6 +125,84 @@ export default {
       }
     }
 
+    // 2b. ENDPOINT: Detailní seznam achievementů pro jednu hru (splněné nahoře, pak nesplněné)
+    if (url.pathname === "/api/steam-game-achievements" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const steamId = String(body.steamId || "").trim();
+        const appId = Number(body.appId);
+        const apiKey = env.STEAM_API_KEY;
+
+        if (!steamId || !Number.isFinite(appId) || appId <= 0) {
+          return new Response(JSON.stringify({ error: "Chybí steamId nebo appId." }), { status: 400, headers: corsHeaders });
+        }
+        if (!apiKey) {
+          return new Response(JSON.stringify({ error: "Chybí STEAM_API_KEY v nastavení Cloudflare." }), { status: 500, headers: corsHeaders });
+        }
+
+        const [playerRes, schemaRes] = await Promise.all([
+          fetch(`https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}&l=czech`),
+          fetch(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${apiKey}&l=czech`)
+        ]);
+
+        const playerJson = playerRes.ok ? await playerRes.json() : null;
+        const schemaJson = schemaRes.ok ? await schemaRes.json() : null;
+
+        const playerAch = Array.isArray(playerJson?.playerstats?.achievements)
+          ? playerJson.playerstats.achievements
+          : [];
+        const schemaAch = Array.isArray(schemaJson?.game?.availableGameStats?.achievements)
+          ? schemaJson.game.availableGameStats.achievements
+          : [];
+
+        const schemaMap = new Map(schemaAch.map(item => [item.name, item]));
+        const playerMap = new Map(playerAch.map(item => [item.apiname, item]));
+        const allKeys = new Set([...schemaMap.keys(), ...playerMap.keys()]);
+
+        const merged = [];
+        for (const apiName of allKeys) {
+          const s = schemaMap.get(apiName) || {};
+          const p = playerMap.get(apiName) || {};
+          const unlocked = p.achieved === 1;
+          const unlockTime = Number(p.unlocktime || 0);
+
+          merged.push({
+            api_name: apiName,
+            name: p.name || s.displayName || apiName,
+            description: p.description || s.description || "",
+            hidden: Number(s.hidden || 0) === 1,
+            icon: unlocked ? (s.icon || s.icongray || "") : (s.icongray || s.icon || ""),
+            unlocked,
+            unlock_time: unlockTime,
+            unlocked_at: unlockTime > 0 ? new Date(unlockTime * 1000).toISOString() : null,
+          });
+        }
+
+        merged.sort((a, b) => {
+          if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+          if (a.unlocked && b.unlocked) return b.unlock_time - a.unlock_time;
+          return a.name.localeCompare(b.name, "cs");
+        });
+
+        const unlockedCount = merged.filter(a => a.unlocked).length;
+        const maxTs = merged.reduce((m, a) => (a.unlock_time > m ? a.unlock_time : m), 0);
+
+        return new Response(
+          JSON.stringify({
+            app_id: appId,
+            game_name: schemaJson?.game?.gameName || playerJson?.playerstats?.gameName || "",
+            achievements_total: merged.length,
+            achievements_unlocked: unlockedCount,
+            last_achievement_at: maxTs > 0 ? new Date(maxTs * 1000).toISOString() : null,
+            achievements: merged,
+          }),
+          { status: 200, headers: corsHeaders }
+        );
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "Chyba při načítání detailu achievementů: " + err.message }), { status: 500, headers: corsHeaders });
+      }
+    }
+
     // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry (Gemini API + bezpečný fallback)
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
