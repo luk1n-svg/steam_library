@@ -91,20 +91,29 @@ export default {
                 const achRes = await fetch(
                   `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}`
                 );
-                if (!achRes.ok) return { app_id: appId, achievements_unlocked: 0, achievements_total: 0 };
+                if (!achRes.ok) {
+                  return { app_id: appId, achievements_unlocked: 0, achievements_total: 0, last_achievement_at: null };
+                }
 
                 const achData = await achRes.json();
                 const achievements = achData?.playerstats?.achievements;
 
                 if (Array.isArray(achievements) && achievements.length > 0) {
+                  const unlockedList = achievements.filter(a => a.achieved === 1);
+                  const maxUnlockTime = unlockedList.reduce((max, a) => {
+                    const ts = Number(a.unlocktime || 0);
+                    return ts > max ? ts : max;
+                  }, 0);
+
                   return {
                     app_id: appId,
                     achievements_total: achievements.length,
-                    achievements_unlocked: achievements.filter(a => a.achieved === 1).length,
+                    achievements_unlocked: unlockedList.length,
+                    last_achievement_at: maxUnlockTime > 0 ? new Date(maxUnlockTime * 1000).toISOString() : null,
                   };
                 }
               } catch (_) {}
-              return { app_id: appId, achievements_unlocked: 0, achievements_total: 0 };
+              return { app_id: appId, achievements_unlocked: 0, achievements_total: 0, last_achievement_at: null };
             })
           );
           results.push(...batchResults);
@@ -116,29 +125,45 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry (Gemini API)
+    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry (Gemini API + bezpečný fallback)
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
-        const { gameName } = await request.json();
-        if (!gameName || typeof gameName !== "string") {
+        const body = await request.json();
+        const gameName = (body?.gameName || "").trim();
+        if (!gameName) {
           return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
         }
 
-        if (!env.GEMINI_API_KEY) {
+        const estimateByGenreFallback = (name) => {
+          const n = name.toLowerCase();
+          if (/(rpg|witcher|elden|skyrim|persona|final fantasy|baldur|cyberpunk|monster hunter)/.test(n)) return 95;
+          if (/(lego|adventure|life is strange|telltale|portal|firewatch|journey|stray)/.test(n)) return 18;
+          if (/(souls|bloodborne|sekiro|hollow knight|celeste|dead cells|hades)/.test(n)) return 55;
+          if (/(call of duty|battlefield|halo|doom|resident evil|metro|tomb raider)/.test(n)) return 26;
+          if (/(civilization|total war|hoi4|eu4|stellaris|rimworld|factorio)/.test(n)) return 140;
+          return 30;
+        };
+
+        const apiKey = env.GEMINI_API_KEY;
+        if (!apiKey) {
           return new Response(
-            JSON.stringify({ error: "Chybí GEMINI_API_KEY v nastavení Cloudflare." }),
-            { status: 500, headers: corsHeaders }
+            JSON.stringify({
+              hours: estimateByGenreFallback(gameName),
+              source: "fallback",
+              warning: "GEMINI_API_KEY nebyl v runtime nalezen, použit záložní odhad."
+            }),
+            { status: 200, headers: corsHeaders }
           );
         }
 
         const prompt = [
-          `Odhadni průměrný počet hodin potřebných k získání 100 % achievementů / platiny ve hře "${gameName.trim()}".`,
+          `Odhadni průměrný počet hodin potřebných k získání 100 % achievementů / platiny ve hře "${gameName}".`,
           `Pokud neznáš přesné statistiky, proveď kvalifikovaný odhad podle typu a žánru hry (např. krátká indie/logická hra ~4-12 h, lineární příběhová akce ~15-30 h, RPG/open-world/soulslike ~50-120 h, rozsáhlé grind/MMO/strategie ~150+ h).`,
           `Nikdy neodpovídej "nevím" ani rozsahem. Vrať POUZE jedno kladné celé číslo (např. 24).`
         ].join(" ");
 
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -154,10 +179,13 @@ export default {
         );
 
         if (!geminiRes.ok) {
-          const errText = await geminiRes.text();
           return new Response(
-            JSON.stringify({ error: "Chyba Gemini API", details: errText }),
-            { status: 502, headers: corsHeaders }
+            JSON.stringify({
+              hours: estimateByGenreFallback(gameName),
+              source: "fallback",
+              warning: "Gemini API vrátilo chybu, použit záložní odhad."
+            }),
+            { status: 200, headers: corsHeaders }
           );
         }
 
@@ -167,16 +195,9 @@ export default {
         const parsedHours = match ? Number(match[0]) : NaN;
         const hours = Number.isFinite(parsedHours) && parsedHours > 0
           ? Math.min(2000, Math.round(parsedHours))
-          : null;
+          : estimateByGenreFallback(gameName);
 
-        if (!hours) {
-          return new Response(
-            JSON.stringify({ error: "AI nevrátila platné číslo.", rawText }),
-            { status: 422, headers: corsHeaders }
-          );
-        }
-
-        return new Response(JSON.stringify({ hours }), { status: 200, headers: corsHeaders });
+        return new Response(JSON.stringify({ hours, source: "ai" }), { status: 200, headers: corsHeaders });
       } catch (err) {
         return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: corsHeaders });
       }

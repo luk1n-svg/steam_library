@@ -77,6 +77,7 @@ export async function handleSteamImport(e) {
         playtime_hours: g.playtime_hours,
         achievements_unlocked: prev ? prev.achievements_unlocked : 0,
         achievements_total: prev ? prev.achievements_total : 0,
+        last_achievement_at: prev ? prev.last_achievement_at || null : null,
         is_platinum: prev ? prev.is_platinum : false,
         rating: prev ? prev.rating : null,
         note: prev ? prev.note : ''
@@ -121,6 +122,7 @@ export async function handleSteamImport(e) {
             playtime_hours: orig.playtime_hours,
             achievements_unlocked: r.achievements_unlocked,
             achievements_total: r.achievements_total,
+            last_achievement_at: r.last_achievement_at || orig.last_achievement_at || null,
             is_platinum: orig.is_platinum || isAutoPlatinum,
             rating: orig.rating,
             note: orig.note

@@ -1,5 +1,16 @@
 import { state, escapeHtml } from './state.js';
 
+function formatLastAchievement(isoValue) {
+  if (!isoValue) return '<span class="text-slate-500">—</span>';
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return '<span class="text-slate-500">—</span>';
+  return date.toLocaleDateString('cs-CZ', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+}
+
 export function renderAchievementsTable() {
   const tbody = document.getElementById('achievements-table-body');
   if (!tbody) return;
@@ -37,7 +48,7 @@ export function renderAchievementsTable() {
   });
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-xs text-slate-400">Žádné hry k zobrazení.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-xs text-slate-400">Žádné hry k zobrazení.</td></tr>`;
     return;
   }
 
@@ -63,6 +74,9 @@ export function renderAchievementsTable() {
         </td>
         <td class="py-3 px-4 text-center font-mono text-xs text-slate-300 whitespace-nowrap">
           ${total > 0 ? `${unlocked} / ${total}` : '<span class="text-slate-500">Bez achievementů</span>'}
+        </td>
+        <td class="py-3 px-4 text-center text-xs text-slate-300 whitespace-nowrap">
+          ${formatLastAchievement(game.last_achievement_at)}
         </td>
         <td class="py-3 px-4">
           <div class="flex items-center gap-2">
