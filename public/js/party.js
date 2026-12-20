@@ -597,3 +597,9 @@ function renderSharedListGames() {
     `;
   }).join('');
 }
+
+export const loadPartiesAndWorkspace = loadPartiesData;
+export const handleInvitePlayer = addPlayerToParty;
+export const handleUpdateSharedItem = updateSharedGameField;
+export const handleDeleteSharedItem = removeSharedGame;
+

@@ -1,4 +1,4 @@
-import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
+import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './auth.js';
 import {
   loadUserData,
   handleSteamImport,
@@ -18,36 +18,22 @@ import {
   renderGames
 } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
-import { renderReplayView } from './replay.js';
+import {
+  loadPartiesAndWorkspace,
+  handleCreateParty,
+  selectParty,
+  handleSearchPlayers,
+  handleInvitePlayer,
+  handleCreateSharedList,
+  selectSharedList,
+  handleAddGameToSharedList,
+  handleUpdateSharedItem,
+  handleDeleteSharedItem,
+  openPublicProfileModal,
+  closePublicProfileModal
+} from './party.js';
+import { renderReplayView, setReplayPeriod, setRadarMetric, syncReplayGenres, saveReplaySnapshot } from './replay.js';
 import './state.js';
-
-let authMod = {};
-let partyMod = {};
-
-function bindFallbackGlobals() {
-  const noop = (name) => () => console.warn(`Funkce ${name} není v modulu exportována.`);
-
-  window.switchAuthTab = authMod.switchAuthTab || switchAuthTab;
-  window.handleAuthSubmit = authMod.handleAuthSubmit || handleAuthSubmit;
-  window.handleLogout = authMod.handleLogout || handleLogout;
-
-  window.openProfileModal = authMod.openProfileModal || noop('openProfileModal');
-  window.closeProfileModal = authMod.closeProfileModal || (() => document.getElementById('profile-modal')?.classList.add('hidden'));
-  window.toggleProfileEdit = authMod.toggleProfileEdit || noop('toggleProfileEdit');
-  window.handleSaveProfile = authMod.handleSaveProfile || noop('handleSaveProfile');
-  window.openPublicProfileModal = authMod.openPublicProfileModal || noop('openPublicProfileModal');
-  window.closePublicProfileModal = authMod.closePublicProfileModal || (() => document.getElementById('public-profile-modal')?.classList.add('hidden'));
-
-  window.handleCreateParty = partyMod.handleCreateParty || noop('handleCreateParty');
-  window.selectParty = partyMod.selectParty || noop('selectParty');
-  window.handleSearchPlayers = partyMod.handleSearchPlayers || noop('handleSearchPlayers');
-  window.handleInvitePlayer = partyMod.handleInvitePlayer || noop('handleInvitePlayer');
-  window.handleCreateSharedList = partyMod.handleCreateSharedList || noop('handleCreateSharedList');
-  window.selectSharedList = partyMod.selectSharedList || noop('selectSharedList');
-  window.handleAddGameToSharedList = partyMod.handleAddGameToSharedList || noop('handleAddGameToSharedList');
-  window.handleUpdateSharedItem = partyMod.handleUpdateSharedItem || noop('handleUpdateSharedItem');
-  window.handleDeleteSharedItem = partyMod.handleDeleteSharedItem || noop('handleDeleteSharedItem');
-}
 
 export function switchPage(pageName) {
   const libView = document.getElementById('library-view');
@@ -80,7 +66,7 @@ export function switchPage(pageName) {
   } else if (pageName === 'party') {
     partyView?.classList.remove('hidden');
     if (tabParty) tabParty.className = activeCls;
-    partyMod.loadPartiesAndWorkspace?.();
+    loadPartiesAndWorkspace();
   } else if (pageName === 'replay') {
     replayView?.classList.remove('hidden');
     if (tabReplay) tabReplay.className = activeCls;
@@ -100,7 +86,16 @@ export function goHome() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// Library & navigace
+window.switchAuthTab = switchAuthTab;
+window.handleAuthSubmit = handleAuthSubmit;
+window.handleLogout = handleLogout;
+window.openProfileModal = openProfileModal;
+window.closeProfileModal = closeProfileModal;
+window.toggleProfileEdit = toggleProfileEdit;
+window.handleSaveProfile = handleSaveProfile;
+window.openPublicProfileModal = openPublicProfileModal;
+window.closePublicProfileModal = closePublicProfileModal;
+
 window.handleSteamImport = handleSteamImport;
 window.togglePlatinum = togglePlatinum;
 window.openNoteModal = openNoteModal;
@@ -120,27 +115,25 @@ window.renderAchievementsTable = renderAchievementsTable;
 window.switchPage = switchPage;
 window.goHome = goHome;
 
-bindFallbackGlobals();
+window.setReplayPeriod = setReplayPeriod;
+window.setRadarMetric = setRadarMetric;
+window.syncReplayGenres = syncReplayGenres;
+window.saveReplaySnapshot = saveReplaySnapshot;
+
+window.handleCreateParty = handleCreateParty;
+window.selectParty = selectParty;
+window.handleSearchPlayers = handleSearchPlayers;
+window.handleInvitePlayer = handleInvitePlayer;
+window.handleCreateSharedList = handleCreateSharedList;
+window.selectSharedList = selectSharedList;
+window.handleAddGameToSharedList = handleAddGameToSharedList;
+window.handleUpdateSharedItem = handleUpdateSharedItem;
+window.handleDeleteSharedItem = handleDeleteSharedItem;
 
 window.addEventListener('DOMContentLoaded', async () => {
-  try {
-    authMod = await import('./auth.js');
-  } catch (e) {
-    console.warn('Nepodařilo se načíst auth.js:', e);
-  }
-  try {
-    partyMod = await import('./party.js');
-  } catch (e) {
-    console.warn('Nepodařilo se načíst party.js:', e);
-  }
-
-  bindFallbackGlobals();
-
-  const startAuth = authMod.initAuth || initAuth;
-  await startAuth();
-
+  await initAuth();
   const appScreen = document.getElementById('app-screen');
   if (appScreen && !appScreen.classList.contains('hidden')) {
-    loadUserData();
+    await loadUserData();
   }
 });

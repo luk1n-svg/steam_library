@@ -91,7 +91,9 @@ export async function initAuthenticatedUser(user, { force = false } = {}) {
       document.getElementById('auth-screen')?.classList.add('hidden');
       document.getElementById('app-screen')?.classList.remove('hidden');
 
-      await ensureUserProfile(user);
+      if (typeof ensureUserProfile === 'function') {
+        await ensureUserProfile(user);
+      }
 
       const savedSteamUrl = localStorage.getItem(`steam_url_${user.id}`);
       if (savedSteamUrl) {
@@ -121,27 +123,29 @@ export function switchAuthTab(mode) {
   const submitBtn = document.getElementById('auth-submit-btn');
 
   if (mode === 'login') {
-    loginTab.className = 'py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition';
-    regTab.className = 'py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition';
-    userField.classList.add('hidden');
-    submitBtn.textContent = 'Přihlásit se do knihovny';
+    if (loginTab) loginTab.className = 'py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition';
+    if (regTab) regTab.className = 'py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition';
+    userField?.classList.add('hidden');
+    if (submitBtn) submitBtn.textContent = 'Přihlásit se do knihovny';
   } else {
-    regTab.className = 'py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition';
-    loginTab.className = 'py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition';
-    userField.classList.remove('hidden');
-    submitBtn.textContent = 'Vytvořit účet a vstoupit';
+    if (regTab) regTab.className = 'py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition';
+    if (loginTab) loginTab.className = 'py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition';
+    userField?.classList.remove('hidden');
+    if (submitBtn) submitBtn.textContent = 'Vytvořit účet a vstoupit';
   }
 }
 
 export async function handleAuthSubmit(e) {
   e.preventDefault();
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
-  const username = document.getElementById('auth-username').value.trim();
+  const email = document.getElementById('auth-email')?.value.trim() || '';
+  const password = document.getElementById('auth-password')?.value || '';
+  const username = document.getElementById('auth-username')?.value.trim() || '';
   const btn = document.getElementById('auth-submit-btn');
 
-  btn.disabled = true;
-  btn.textContent = 'Zpracovávám...';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Zpracovávám...';
+  }
 
   try {
     if (state.authMode === 'register') {
@@ -170,8 +174,8 @@ export async function handleAuthSubmit(e) {
   } catch (err) {
     showToast(err.message || 'Chyba při přihlašování.', 'error');
   } finally {
-    btn.disabled = false;
-    switchAuthTab(state.authMode);
+    if (btn) btn.disabled = false;
+    switchAuthTab(state.authMode || 'login');
   }
 }
 
@@ -187,6 +191,18 @@ export async function handleLogout() {
   localStorage.removeItem('steamvault-auth-token');
   showAuthScreen();
   showToast('Byl jsi odhlášen.', 'info');
+}
+
+export async function initAuth() {
+  const session = await getActiveSession();
+  if (session?.user) {
+    state.session = session;
+    if (!isAppVisible() || lastInitializedUserId !== session.user.id) {
+      await initAuthenticatedUser(session.user);
+    }
+  } else {
+    showAuthScreen();
+  }
 }
 
 export function initAuthListeners() {
@@ -207,15 +223,39 @@ export function initAuthListeners() {
     }
   });
 
-  (async function initAuth() {
-    const session = await getActiveSession();
-    if (session?.user) {
-      state.session = session;
-      if (!isAppVisible() || lastInitializedUserId !== session.user.id) {
-        await initAuthenticatedUser(session.user);
-      }
-    } else {
-      showAuthScreen();
-    }
-  })();
+  void initAuth();
+}
+
+export function openProfileModal() {
+  document.getElementById('profile-modal')?.classList.remove('hidden');
+}
+
+export function closeProfileModal() {
+  document.getElementById('profile-modal')?.classList.add('hidden');
+}
+
+export function toggleProfileEdit() {
+  document.getElementById('profile-edit-form')?.classList.toggle('hidden');
+}
+
+export async function handleSaveProfile(e) {
+  e.preventDefault();
+  if (!state.currentUser) return;
+  const username = document.getElementById('edit-profile-username')?.value.trim();
+  const avatar_url = document.getElementById('edit-profile-avatar')?.value.trim() || null;
+  const banner_url = document.getElementById('edit-profile-banner')?.value.trim() || null;
+  const bio = document.getElementById('edit-profile-bio')?.value.trim() || null;
+
+  const { error } = await supabaseClient
+    .from('profiles')
+    .update({ username, avatar_url, banner_url, bio })
+    .eq('id', state.currentUser.id);
+
+  if (error) {
+    showToast('Chyba při ukládání profilu: ' + error.message, 'error');
+    return;
+  }
+
+  showToast('Profil uložen.', 'success');
+  toggleProfileEdit();
 }
