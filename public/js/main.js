@@ -1,24 +1,52 @@
-import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, toggleProfileEdit, handleSaveProfile, openPublicProfileModal } from './auth.js';
-import { loadUserData, handleSteamImport, togglePlatinum, openNoteModal, closeNoteModal, handleSaveGameNote, openNewListModal, closeNewListModal, selectListColor, handleCreateList, deleteCustomList, openAssignModal, closeAssignModal, toggleGameInList, selectFilter, renderGames } from './library.js';
+import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
+import {
+  loadUserData,
+  handleSteamImport,
+  togglePlatinum,
+  openNoteModal,
+  closeNoteModal,
+  handleSaveGameNote,
+  openNewListModal,
+  closeNewListModal,
+  selectListColor,
+  handleCreateList,
+  deleteCustomList,
+  openAssignModal,
+  closeAssignModal,
+  toggleGameInList,
+  selectFilter,
+  renderGames
+} from './library.js';
 import { renderAchievementsTable } from './achievements.js';
-import { loadPartiesAndWorkspace, handleCreateParty, selectParty, handleSearchPlayers, handleCreateSharedList, selectSharedList, handleAddGameToSharedList, handleUpdateSharedItem } from './party.js';
 import { renderReplayView } from './replay.js';
 import './state.js';
 
-function closeProfileModal() {
-  document.getElementById('profile-modal')?.classList.add('hidden');
-}
+let authMod = {};
+let partyMod = {};
 
-function closePublicProfileModal() {
-  document.getElementById('public-profile-modal')?.classList.add('hidden');
-}
+function bindFallbackGlobals() {
+  const noop = (name) => () => console.warn(`Funkce ${name} není v modulu exportována.`);
 
-function handleInvitePlayer() {
-  console.warn('handleInvitePlayer není v party.js exportována.');
-}
+  window.switchAuthTab = authMod.switchAuthTab || switchAuthTab;
+  window.handleAuthSubmit = authMod.handleAuthSubmit || handleAuthSubmit;
+  window.handleLogout = authMod.handleLogout || handleLogout;
 
-function handleDeleteSharedItem() {
-  console.warn('handleDeleteSharedItem není v party.js exportována.');
+  window.openProfileModal = authMod.openProfileModal || noop('openProfileModal');
+  window.closeProfileModal = authMod.closeProfileModal || (() => document.getElementById('profile-modal')?.classList.add('hidden'));
+  window.toggleProfileEdit = authMod.toggleProfileEdit || noop('toggleProfileEdit');
+  window.handleSaveProfile = authMod.handleSaveProfile || noop('handleSaveProfile');
+  window.openPublicProfileModal = authMod.openPublicProfileModal || noop('openPublicProfileModal');
+  window.closePublicProfileModal = authMod.closePublicProfileModal || (() => document.getElementById('public-profile-modal')?.classList.add('hidden'));
+
+  window.handleCreateParty = partyMod.handleCreateParty || noop('handleCreateParty');
+  window.selectParty = partyMod.selectParty || noop('selectParty');
+  window.handleSearchPlayers = partyMod.handleSearchPlayers || noop('handleSearchPlayers');
+  window.handleInvitePlayer = partyMod.handleInvitePlayer || noop('handleInvitePlayer');
+  window.handleCreateSharedList = partyMod.handleCreateSharedList || noop('handleCreateSharedList');
+  window.selectSharedList = partyMod.selectSharedList || noop('selectSharedList');
+  window.handleAddGameToSharedList = partyMod.handleAddGameToSharedList || noop('handleAddGameToSharedList');
+  window.handleUpdateSharedItem = partyMod.handleUpdateSharedItem || noop('handleUpdateSharedItem');
+  window.handleDeleteSharedItem = partyMod.handleDeleteSharedItem || noop('handleDeleteSharedItem');
 }
 
 export function switchPage(pageName) {
@@ -52,7 +80,7 @@ export function switchPage(pageName) {
   } else if (pageName === 'party') {
     partyView?.classList.remove('hidden');
     if (tabParty) tabParty.className = activeCls;
-    loadPartiesAndWorkspace();
+    partyMod.loadPartiesAndWorkspace?.();
   } else if (pageName === 'replay') {
     replayView?.classList.remove('hidden');
     if (tabReplay) tabReplay.className = activeCls;
@@ -72,15 +100,7 @@ export function goHome() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-window.switchAuthTab = switchAuthTab;
-window.handleAuthSubmit = handleAuthSubmit;
-window.handleLogout = handleLogout;
-window.openProfileModal = openProfileModal;
-window.closeProfileModal = closeProfileModal;
-window.toggleProfileEdit = toggleProfileEdit;
-window.handleSaveProfile = handleSaveProfile;
-window.openPublicProfileModal = openPublicProfileModal;
-window.closePublicProfileModal = closePublicProfileModal;
+// Library & navigace
 window.handleSteamImport = handleSteamImport;
 window.togglePlatinum = togglePlatinum;
 window.openNoteModal = openNoteModal;
@@ -99,20 +119,28 @@ window.renderGames = renderGames;
 window.renderAchievementsTable = renderAchievementsTable;
 window.switchPage = switchPage;
 window.goHome = goHome;
-window.handleCreateParty = handleCreateParty;
-window.selectParty = selectParty;
-window.handleSearchPlayers = handleSearchPlayers;
-window.handleInvitePlayer = handleInvitePlayer;
-window.handleCreateSharedList = handleCreateSharedList;
-window.selectSharedList = selectSharedList;
-window.handleAddGameToSharedList = handleAddGameToSharedList;
-window.handleUpdateSharedItem = handleUpdateSharedItem;
-window.handleDeleteSharedItem = handleDeleteSharedItem;
 
-window.addEventListener('DOMContentLoaded', () => {
-  initAuth().then(() => {
-    if (document.getElementById('app-screen') && !document.getElementById('app-screen').classList.contains('hidden')) {
-      loadUserData();
-    }
-  });
+bindFallbackGlobals();
+
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    authMod = await import('./auth.js');
+  } catch (e) {
+    console.warn('Nepodařilo se načíst auth.js:', e);
+  }
+  try {
+    partyMod = await import('./party.js');
+  } catch (e) {
+    console.warn('Nepodařilo se načíst party.js:', e);
+  }
+
+  bindFallbackGlobals();
+
+  const startAuth = authMod.initAuth || initAuth;
+  await startAuth();
+
+  const appScreen = document.getElementById('app-screen');
+  if (appScreen && !appScreen.classList.contains('hidden')) {
+    loadUserData();
+  }
 });
