@@ -1,7 +1,7 @@
 import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, toggleProfileEdit, handleSaveProfile, openPublicProfileModal } from './auth.js';
 import { loadUserData, handleSteamImport, togglePlatinum, openNoteModal, closeNoteModal, handleSaveGameNote, openNewListModal, closeNewListModal, selectListColor, handleCreateList, deleteCustomList, openAssignModal, closeAssignModal, toggleGameInList, selectFilter, renderGames } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
-import { loadPartiesAndWorkspace, handleCreateParty, selectParty, handleSearchPlayers, handleInvitePlayer, handleCreateSharedList, selectSharedList, handleAddGameToSharedList, handleUpdateSharedItem, handleDeleteSharedItem } from './party.js';
+import { loadPartiesAndWorkspace, handleCreateParty, selectParty, handleSearchPlayers, handleInvitePlayer, handleCreateSharedList, selectSharedList, handleAddGameToSharedList, handleUpdateSharedItem } from './party.js';
 import { renderReplayView } from './replay.js';
 import './state.js';
 
@@ -11,6 +11,10 @@ function closeProfileModal() {
 
 function closePublicProfileModal() {
   document.getElementById('public-profile-modal')?.classList.add('hidden');
+}
+
+function handleDeleteSharedItem() {
+  console.warn('handleDeleteSharedItem není v party.js exportována.');
 }
 
 export function switchPage(pageName) {
