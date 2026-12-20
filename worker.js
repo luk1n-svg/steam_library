@@ -203,7 +203,41 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry (Gemini API + bezpečný fallback)
+    // 2c. ENDPOINT: Žánry ze Steam Store API (pro pavučinový graf v Replay)
+    if (url.pathname === "/api/steam-genres" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const appIds = Array.isArray(body.appIds) ? body.appIds.slice(0, 20) : [];
+        const results = [];
+
+        for (const rawId of appIds) {
+          const appId = Number(rawId);
+          if (!Number.isFinite(appId) || appId <= 0) continue;
+
+          try {
+            const res = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=english`);
+            if (!res.ok) {
+              results.push({ app_id: appId, genres: [] });
+              continue;
+            }
+            const json = await res.json();
+            const entry = json?.[String(appId)];
+            const genres = entry?.success && Array.isArray(entry?.data?.genres)
+              ? entry.data.genres.map(g => g.description).filter(Boolean)
+              : [];
+            results.push({ app_id: appId, genres });
+          } catch (_) {
+            results.push({ app_id: appId, genres: [] });
+          }
+        }
+
+        return new Response(JSON.stringify({ results }), { status: 200, headers: corsHeaders });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "Chyba při stahování žánrů: " + err.message }), { status: 500, headers: corsHeaders });
+      }
+    }
+
+    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const body = await request.json();

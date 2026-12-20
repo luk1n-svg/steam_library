@@ -1,116 +1,102 @@
-import { handleImgError } from './state.js';
-import { switchAuthTab, handleAuthSubmit, handleLogout, initAuthListeners } from './auth.js';
-import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
+import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile, openPublicProfileModal, closePublicProfileModal } from './auth.js';
+import { loadUserData, handleSteamImport, togglePlatinum, openNoteModal, closeNoteModal, handleSaveGameNote, openNewListModal, closeNewListModal, selectListColor, handleCreateList, deleteCustomList, openAssignModal, closeAssignModal, toggleGameInList, selectFilter, renderGames } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
-import {
-  loadPartiesData,
-  selectParty,
-  handleCreateParty,
-  handleSearchPlayers,
-  addPlayerToParty,
-  openPublicProfileModal,
-  closePublicProfileModal,
-  handleCreateSharedList,
-  selectSharedList,
-  handleAddGameToSharedList,
-  updateSharedGameField,
-  removeSharedGame
-} from './party.js';
-import {
-  handleSteamImport,
-  togglePlatinum,
-  openNoteModal,
-  closeNoteModal,
-  handleSaveGameNote,
-  openNewListModal,
-  closeNewListModal,
-  selectListColor,
-  handleCreateList,
-  deleteCustomList,
-  openAssignModal,
-  closeAssignModal,
-  toggleGameInList,
-  selectFilter,
-  renderGames
-} from './library.js';
+import { loadPartiesAndWorkspace, handleCreateParty, selectParty, handleSearchPlayers, handleInvitePlayer, handleCreateSharedList, selectSharedList, handleAddGameToSharedList, handleUpdateSharedItem, handleDeleteSharedItem } from './party.js';
+import { renderReplayView } from './replay.js';
+import './state.js';
 
-export function switchPage(page) {
+export function switchPage(pageName) {
   const libView = document.getElementById('library-view');
   const achView = document.getElementById('achievements-view');
   const partyView = document.getElementById('party-view');
+  const replayView = document.getElementById('replay-view');
 
   const tabLib = document.getElementById('page-tab-library');
   const tabAch = document.getElementById('page-tab-achievements');
   const tabParty = document.getElementById('page-tab-party');
+  const tabReplay = document.getElementById('page-tab-replay');
 
-  const activeTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer flex items-center gap-1.5';
-  const inactiveTabClass = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5';
+  const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer flex items-center gap-1.5';
+  const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5';
 
-  libView.classList.add('hidden');
-  achView.classList.add('hidden');
-  partyView.classList.add('hidden');
+  libView?.classList.add('hidden');
+  achView?.classList.add('hidden');
+  partyView?.classList.add('hidden');
+  replayView?.classList.add('hidden');
 
-  tabLib.className = inactiveTabClass;
-  tabAch.className = inactiveTabClass;
-  tabParty.className = inactiveTabClass;
+  if (tabLib) tabLib.className = inactiveCls;
+  if (tabAch) tabAch.className = inactiveCls;
+  if (tabParty) tabParty.className = inactiveCls;
+  if (tabReplay) tabReplay.className = inactiveCls;
 
-  if (page === 'achievements') {
-    achView.classList.remove('hidden');
-    tabAch.className = activeTabClass;
+  if (pageName === 'achievements') {
+    achView?.classList.remove('hidden');
+    if (tabAch) tabAch.className = activeCls;
     renderAchievementsTable();
-  } else if (page === 'party') {
-    partyView.classList.remove('hidden');
-    tabParty.className = activeTabClass;
-    loadPartiesData();
+  } else if (pageName === 'party') {
+    partyView?.classList.remove('hidden');
+    if (tabParty) tabParty.className = activeCls;
+    loadPartiesAndWorkspace();
+  } else if (pageName === 'replay') {
+    replayView?.classList.remove('hidden');
+    if (tabReplay) tabReplay.className = activeCls;
+    renderReplayView();
   } else {
-    libView.classList.remove('hidden');
-    tabLib.className = activeTabClass;
+    libView?.classList.remove('hidden');
+    if (tabLib) tabLib.className = activeCls;
   }
 }
 
 export function goHome() {
   switchPage('library');
   selectFilter('all');
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) searchInput.value = '';
+  renderGames();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-Object.assign(window, {
-  goHome,
-  switchPage,
-  switchAuthTab,
-  handleAuthSubmit,
-  handleLogout,
-  openProfileModal,
-  closeProfileModal,
-  toggleProfileEdit,
-  handleSaveProfile,
-  handleSteamImport,
-  togglePlatinum,
-  openNoteModal,
-  closeNoteModal,
-  handleSaveGameNote,
-  openNewListModal,
-  closeNewListModal,
-  selectListColor,
-  handleCreateList,
-  deleteCustomList,
-  openAssignModal,
-  closeAssignModal,
-  toggleGameInList,
-  selectFilter,
-  renderGames,
-  renderAchievementsTable,
-  handleImgError,
-  selectParty,
-  handleCreateParty,
-  handleSearchPlayers,
-  addPlayerToParty,
-  openPublicProfileModal,
-  closePublicProfileModal,
-  handleCreateSharedList,
-  selectSharedList,
-  handleAddGameToSharedList,
-  updateSharedGameField,
-  removeSharedGame
-});
+window.switchAuthTab = switchAuthTab;
+window.handleAuthSubmit = handleAuthSubmit;
+window.handleLogout = handleLogout;
+window.openProfileModal = openProfileModal;
+window.closeProfileModal = closeProfileModal;
+window.toggleProfileEdit = toggleProfileEdit;
+window.handleSaveProfile = handleSaveProfile;
+window.openPublicProfileModal = openPublicProfileModal;
+window.closePublicProfileModal = closePublicProfileModal;
+window.handleSteamImport = handleSteamImport;
+window.togglePlatinum = togglePlatinum;
+window.openNoteModal = openNoteModal;
+window.closeNoteModal = closeNoteModal;
+window.handleSaveGameNote = handleSaveGameNote;
+window.openNewListModal = openNewListModal;
+window.closeNewListModal = closeNewListModal;
+window.selectListColor = selectListColor;
+window.handleCreateList = handleCreateList;
+window.deleteCustomList = deleteCustomList;
+window.openAssignModal = openAssignModal;
+window.closeAssignModal = closeAssignModal;
+window.toggleGameInList = toggleGameInList;
+window.selectFilter = selectFilter;
+window.renderGames = renderGames;
+window.renderAchievementsTable = renderAchievementsTable;
+window.switchPage = switchPage;
+window.goHome = goHome;
+window.handleCreateParty = handleCreateParty;
+window.selectParty = selectParty;
+window.handleSearchPlayers = handleSearchPlayers;
+window.handleInvitePlayer = handleInvitePlayer;
+window.handleCreateSharedList = handleCreateSharedList;
+window.selectSharedList = selectSharedList;
+window.handleAddGameToSharedList = handleAddGameToSharedList;
+window.handleUpdateSharedItem = handleUpdateSharedItem;
+window.handleDeleteSharedItem = handleDeleteSharedItem;
 
-initAuthListeners();
+window.addEventListener('DOMContentLoaded', () => {
+  initAuth().then(() => {
+    if (document.getElementById('app-screen') && !document.getElementById('app-screen').classList.contains('hidden')) {
+      loadUserData();
+    }
+  });
+});
