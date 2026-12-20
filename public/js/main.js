@@ -1,4 +1,4 @@
-import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, toggleProfileEdit, handleSaveProfile, openPublicProfileModal, closePublicProfileModal } from './auth.js';
+import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, toggleProfileEdit, handleSaveProfile, openPublicProfileModal } from './auth.js';
 import { loadUserData, handleSteamImport, togglePlatinum, openNoteModal, closeNoteModal, handleSaveGameNote, openNewListModal, closeNewListModal, selectListColor, handleCreateList, deleteCustomList, openAssignModal, closeAssignModal, toggleGameInList, selectFilter, renderGames } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
 import { loadPartiesAndWorkspace, handleCreateParty, selectParty, handleSearchPlayers, handleInvitePlayer, handleCreateSharedList, selectSharedList, handleAddGameToSharedList, handleUpdateSharedItem, handleDeleteSharedItem } from './party.js';
@@ -7,6 +7,10 @@ import './state.js';
 
 function closeProfileModal() {
   document.getElementById('profile-modal')?.classList.add('hidden');
+}
+
+function closePublicProfileModal() {
+  document.getElementById('public-profile-modal')?.classList.add('hidden');
 }
 
 export function switchPage(pageName) {
