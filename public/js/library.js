@@ -70,11 +70,6 @@ export async function refreshAiEstimateForGame(appId, gameName) {
   return null;
 }
 
-
-<<<<<<< HEAD
-
-=======
->>>>>>> 7dcfb5f7b4965ba8106675f8ec0af714b43b8045
 function ensureDetailAiButton() {
   const customInput = document.getElementById('detail-custom-hours-input');
   const saveBtn = customInput?.parentElement?.querySelector('button[onclick="handleSaveDetailCustomHours()"]');
@@ -533,7 +528,7 @@ export async function togglePlatinum(appId, event) {
     if (activeDetailAppId === appId) syncDetailHeaderStats(game);
     showToast('Chyba při ukládání změny.', 'error');
   } else {
-    showToast(newState ? `🏆 ${game.name} označeno jako Vyplatinováno!` : `Odebráno z vyplatinovaných.`, 'success');
+    showToast(newState ? `🏆 ${game.name} označeno jako Vyplatinováno!` : 'Odebráno z vyplatinovaných.', 'success');
   }
 }
 
@@ -843,14 +838,10 @@ export function renderGames() {
       summaryBanner.classList.remove('hidden');
 
       const missingAiGames = filtered.filter(g => {
-  if (g.is_platinum || getCustomPlatinumHours(g.app_id) !== null) return false;
-  const meta = state.aiEstimateMeta?.[Number(g.app_id)];
-  return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
-});
-<<<<<<< HEAD
-
-=======
->>>>>>> 7dcfb5f7b4965ba8106675f8ec0af714b43b8045
+        if (g.is_platinum || getCustomPlatinumHours(g.app_id) !== null) return false;
+        const meta = state.aiEstimateMeta?.[Number(g.app_id)];
+        return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
+      });
 
       if (missingAiGames.length > 0) {
         prefetchAiEstimates(missingAiGames, {
