@@ -1,5 +1,6 @@
-import { supabaseClient, state, escapeHtml, showToast } from './state.js';
+import { supabaseClient, state, escapeHtml, showToast, loadAiEstimates, prefetchAiEstimates } from './state.js';
 import { getActiveSession } from './auth.js';
+import { getEffectiveEstimate, getCustomPlatinumHours } from './library.js';
 
 let userParties = [];
 let activePartyId = null;
@@ -21,6 +22,11 @@ function sanitizeImageUrl(url, fallbackUrl) {
     return trimmed;
   }
   return fallbackUrl;
+}
+
+function formatHoursEstimate(hours) {
+  if (!Number.isFinite(hours) || hours <= 0) return '0 h';
+  return `~${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h`;
 }
 
 async function ensureValidSession() {
@@ -150,6 +156,7 @@ async function loadActivePartyDetails() {
     partyMemberGames = [];
   }
 
+  await loadAiEstimates();
   renderPartyMembers();
   renderSharedListsTabs();
   await loadSharedListGames();
@@ -188,7 +195,7 @@ function renderPartyMembers() {
     const avatar = sanitizeImageUrl(m.avatar_url, fallbackAvatar);
     return `
       <button type="button" onclick="openPublicProfileModal('${m.id}')" title="Zobrazit profil hráče ${escapeHtml(m.username)}"
-        class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-steam-bg hover:bg-steam-hover border border-steam-border transition cursor-pointer text-left">
+        class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-steam-bg hover:bg-steam-hover border border-steam-border transition cursor-pointer text-left">
         <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover border border-sky-400/30 bg-steam-card" />
         <div>
           <div class="text-xs font-bold text-white">${escapeHtml(m.username)}</div>
@@ -199,9 +206,6 @@ function renderPartyMembers() {
   }).join('');
 }
 
-// =========================================================================
-// VYHLEDÁVÁNÍ HRÁČŮ A PŘIDÁNÍ DO PARTY + VEŘEJNÝ PROFIL HRÁČE
-// =========================================================================
 export async function handleSearchPlayers() {
   const query = document.getElementById('player-search-input').value.trim();
   const resultsEl = document.getElementById('player-search-results');
@@ -341,9 +345,6 @@ export function closePublicProfileModal() {
   document.getElementById('public-profile-modal').classList.add('hidden');
 }
 
-// =========================================================================
-// SDÍLENÉ KOOPERAČNÍ SEZNAMY UVNITŘ PARTY
-// =========================================================================
 export async function handleCreateSharedList(e) {
   e.preventDefault();
   const session = await ensureValidSession();
@@ -442,6 +443,20 @@ async function loadSharedListGames() {
 
   sharedListGames = data || [];
   renderSharedListGames();
+
+  const missingAiGames = sharedListGames
+    .map(item => ({
+      app_id: Number(item.app_id),
+      name: item.game_name
+    }))
+    .filter(g => g.app_id && getCustomPlatinumHours(g.app_id) === null && !state.aiEstimates?.[g.app_id]);
+
+  if (missingAiGames.length > 0) {
+    prefetchAiEstimates(missingAiGames, {
+      concurrency: 3,
+      onProgress: () => renderSharedListGames()
+    });
+  }
 }
 
 export async function handleAddGameToSharedList(e) {
@@ -510,6 +525,99 @@ export async function removeSharedGame(rowId) {
   showToast('Hra odebrána ze sdíleného seznamu.', 'info');
 }
 
+function buildSharedListSummaryHtml() {
+  if (sharedListGames.length === 0 || partyMembers.length === 0) return '';
+
+  const currentUserId = state.currentUser?.id;
+  const orderedMembers = [...partyMembers].sort((a, b) => {
+    if (a.id === currentUserId) return -1;
+    if (b.id === currentUserId) return 1;
+    return (a.username || '').localeCompare(b.username || '', 'cs');
+  });
+
+  const cardsHtml = orderedMembers.map(member => {
+    let unlockedSum = 0;
+    let totalSum = 0;
+    let missingSum = 0;
+    let estHoursSum = 0;
+    let gamesWithEst = 0;
+    let ownedCount = 0;
+    let platinumCount = 0;
+
+    sharedListGames.forEach(item => {
+      const safeAppId = Number(item.app_id) || 0;
+      const mGame = partyMemberGames.find(g => g.user_id === member.id && Number(g.app_id) === safeAppId);
+      if (!mGame) return;
+
+      ownedCount++;
+      if (mGame.is_platinum) platinumCount++;
+
+      const unl = Number(mGame.achievements_unlocked || 0);
+      const tot = Number(mGame.achievements_total || 0);
+      unlockedSum += unl;
+      totalSum += tot;
+
+      if (!mGame.is_platinum && tot > unl) {
+        missingSum += (tot - unl);
+      }
+
+      if (!mGame.is_platinum) {
+        const est = getEffectiveEstimate(mGame, member.id);
+        if (est.status === 'ok' && Number.isFinite(est.hours)) {
+          estHoursSum += est.hours;
+          gamesWithEst++;
+        }
+      }
+    });
+
+    const isMe = member.id === currentUserId;
+
+    return `
+      <div class="bg-steam-bg/90 border ${isMe ? 'border-sky-500/40' : 'border-steam-border'} rounded-xl p-3.5">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="text-xs font-extrabold text-white truncate">
+            ${escapeHtml(member.username)} ${isMe ? '<span class="text-[10px] text-sky-400 font-semibold">(Ty)</span>' : ''}
+          </div>
+          <span class="text-[10px] text-slate-400 shrink-0">${ownedCount}/${sharedListGames.length} her • 🏆 ${platinumCount}</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-steam-surface rounded-lg px-2 py-1.5 border border-steam-border/70">
+            <div class="text-[10px] text-slate-400">Odhad 100 %</div>
+            <div class="text-sm font-extrabold text-sky-400">${gamesWithEst > 0 ? formatHoursEstimate(estHoursSum) : '—'}</div>
+          </div>
+          <div class="bg-steam-surface rounded-lg px-2 py-1.5 border border-steam-border/70">
+            <div class="text-[10px] text-slate-400">Achievementy</div>
+            <div class="text-sm font-extrabold text-white">${totalSum > 0 ? `${unlockedSum}/${totalSum}` : '0'}</div>
+          </div>
+          <div class="bg-steam-surface rounded-lg px-2 py-1.5 border border-amber-500/30">
+            <div class="text-[10px] text-amber-300/80">Chybí</div>
+            <div class="text-sm font-extrabold text-amber-400">${missingSum}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="bg-gradient-to-r from-steam-bg to-sky-950/25 border border-sky-500/30 rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sm">🎯</div>
+          <div>
+            <div class="text-xs font-bold text-white">Souhrn dokončení seznamu podle hráčů</div>
+            <div class="text-[11px] text-slate-400">Stejný odhad hodin do 100 % jako v seznamu „Chci platinovat“</div>
+          </div>
+        </div>
+        <span class="text-[11px] text-slate-400 font-mono">${sharedListGames.length} her</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        ${cardsHtml}
+      </div>
+    </div>
+  `;
+}
+
 function renderSharedListGames() {
   const container = document.getElementById('shared-games-list');
   if (sharedListGames.length === 0) {
@@ -517,11 +625,20 @@ function renderSharedListGames() {
     return;
   }
 
-  container.innerHTML = sharedListGames.map(item => {
+  const currentUserId = state.currentUser?.id;
+  const orderedMembers = [...partyMembers].sort((a, b) => {
+    if (a.id === currentUserId) return -1;
+    if (b.id === currentUserId) return 1;
+    return (a.username || '').localeCompare(b.username || '', 'cs');
+  });
+
+  const summaryHtml = buildSharedListSummaryHtml();
+
+  const cardsHtml = sharedListGames.map(item => {
     const safeAppId = Number(item.app_id) || 0;
     const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${safeAppId}/header.jpg`;
 
-    const memberProgressHtml = partyMembers.map(member => {
+    const memberProgressHtml = orderedMembers.map(member => {
       const mGame = partyMemberGames.find(g => g.user_id === member.id && Number(g.app_id) === safeAppId);
       if (!mGame) {
         return `
@@ -534,20 +651,32 @@ function renderSharedListGames() {
 
       const unl = Number(mGame.achievements_unlocked || 0);
       const tot = Number(mGame.achievements_total || 0);
+      const missing = (!mGame.is_platinum && tot > unl) ? (tot - unl) : 0;
       const pct = tot > 0 ? Math.round((unl / tot) * 100) : (mGame.is_platinum ? 100 : 0);
+      const est = mGame.is_platinum ? null : getEffectiveEstimate(mGame, member.id);
+
+      const estBadge = mGame.is_platinum
+        ? '<span class="text-amber-300 font-semibold">100 % hotovo</span>'
+        : (est?.status === 'ok'
+          ? `<span class="text-sky-400 font-semibold">⏳ ${est.label} do 100 %</span>`
+          : '<span class="text-slate-500 italic">Odhad —</span>');
 
       return `
         <div class="bg-steam-bg/90 px-3 py-2 rounded-lg border ${mGame.is_platinum ? 'border-amber-400/50' : 'border-steam-border/70'}">
-          <div class="flex items-center justify-between text-xs mb-1">
-            <span class="font-bold text-white flex items-center gap-1.5">
+          <div class="flex items-center justify-between text-xs mb-1 gap-2">
+            <span class="font-bold text-white flex items-center gap-1.5 truncate">
               ${mGame.is_platinum ? '🏆' : '🎮'} ${escapeHtml(member.username)}
             </span>
-            <span class="text-slate-300 font-mono text-[11px]">
+            <span class="text-slate-300 font-mono text-[11px] shrink-0">
               ${tot > 0 ? `${unl}/${tot} (${pct} %)` : 'Bez ach.'} • ⏱️ ${mGame.playtime_hours} h
             </span>
           </div>
-          <div class="w-full h-1.5 bg-steam-surface rounded-full overflow-hidden">
+          <div class="w-full h-1.5 bg-steam-surface rounded-full overflow-hidden mb-1.5">
             <div class="h-full ${pct === 100 ? 'bg-amber-400' : 'bg-sky-400'}" style="width: ${pct}%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>${tot > 0 ? `Chybí: ${missing}` : 'Bez achievementů'}</span>
+            ${estBadge}
           </div>
         </div>
       `;
@@ -596,10 +725,11 @@ function renderSharedListGames() {
       </div>
     `;
   }).join('');
+
+  container.innerHTML = summaryHtml + cardsHtml;
 }
 
 export const loadPartiesAndWorkspace = loadPartiesData;
 export const handleInvitePlayer = addPlayerToParty;
 export const handleUpdateSharedItem = updateSharedGameField;
 export const handleDeleteSharedItem = removeSharedGame;
-

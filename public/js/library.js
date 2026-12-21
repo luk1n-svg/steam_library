@@ -14,13 +14,13 @@ function getStoredSteamId() {
   return localStorage.getItem(getSteamIdStorageKey()) || '';
 }
 
-function getCustomHoursKey(appId) {
-  const uid = state.currentUser?.id || 'guest';
+function getCustomHoursKey(appId, userId = state.currentUser?.id) {
+  const uid = userId || 'guest';
   return `tc_custom_hours_${uid}_${appId}`;
 }
 
-function getCustomPlatinumHours(appId) {
-  const raw = localStorage.getItem(getCustomHoursKey(appId));
+export function getCustomPlatinumHours(appId, userId = state.currentUser?.id) {
+  const raw = localStorage.getItem(getCustomHoursKey(appId, userId));
   if (raw === null || raw === '') return null;
   const num = Number(raw);
   return Number.isFinite(num) && num > 0 ? num : null;
@@ -35,8 +35,8 @@ function setCustomPlatinumHours(appId, hours) {
   }
 }
 
-function getEffectiveEstimate(game) {
-  const customTotal = getCustomPlatinumHours(game.app_id);
+export function getEffectiveEstimate(game, userId = state.currentUser?.id) {
+  const customTotal = getCustomPlatinumHours(game.app_id, userId);
   if (customTotal !== null) {
     const played = Number(game.playtime_hours || 0);
     const remaining = Math.max(0.5, customTotal - played);
