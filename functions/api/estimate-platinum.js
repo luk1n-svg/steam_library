@@ -14,7 +14,7 @@ export async function onRequestPost(context) {
     const customQuery = String(body?.query || "").trim();
     const searchQuery =
       customQuery ||
-      `"${gameName}" completionist howlongtobeat OR platinum trophy guide hours`;
+      `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
     if (!gameName) {
       return new Response(
@@ -32,20 +32,16 @@ export async function onRequestPost(context) {
     }
 
     const prompt = [
-      `Find the average time to achieve 100% achievements / Platinum Trophy for the video game "${gameName}".`,
+      `Use Google Search to find the real completionist / 100% achievements / Platinum Trophy playtime for the video game "${gameName}".`,
       `Search query: ${searchQuery}`,
-      `Check specifically:`,
-      `- HowLongToBeat "Completionist" time`,
-      `- Trophy/Achievement guides (PSNProfiles, PowerPyx, TrueAchievements, Steam guides) "Approximate amount of time to platinum"`,
+      `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
       ``,
-      `STRICT RULES:`,
-      `- IGNORE "Main Story" and "Main + Sides/Extras" times completely.`,
-      `- If a guide gives a range (e.g. 30-35 hours), pick the upper-middle value (e.g. 32.5 or 33).`,
-      `- Do NOT guess a default value like 30.`,
-      `- If you genuinely cannot find any completionist/platinum time, return null for hours.`,
-      ``,
-      `Return ONLY valid JSON (no markdown, no extra text):`,
-      `{"source": "<site name e.g. HowLongToBeat/PSNProfiles>", "range_found": "<e.g. 30-35 h>", "hours": <number or null>, "note": "<brief Czech summary>"}`
+      `Rules:`,
+      `- Ignore Main Story and Main + Extras times.`,
+      `- If only a range is reported, compute its midpoint (rounded to 0.5h).`,
+      `- Do NOT invent a round fallback number if no source matches.`,
+      `- Return ONLY a raw JSON object with keys: source, range_found, hours, note.`,
+      `Example schema: {"source":"HowLongToBeat","range_found":"45-55 h","hours":50,"note":"Stručně česky"}`
     ].join("\n");
 
     const model = env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -58,7 +54,8 @@ export async function onRequestPost(context) {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         tools: [{ google_search: {} }],
         generationConfig: {
-          temperature: 0.2,
+          temperature: 0.1,
+          responseMimeType: "application/json",
         },
       }),
     });
@@ -85,22 +82,37 @@ export async function onRequestPost(context) {
     } catch {
       const match = rawText.match(/\{[\s\S]*\}/);
       if (match) {
-        parsed = JSON.parse(match[0]);
+        try {
+          parsed = JSON.parse(match[0]);
+        } catch {
+          parsed = null;
+        }
       }
     }
 
-    const hours = Number(parsed?.hours);
-    const validHours = Number.isFinite(hours) && hours > 0 ? Math.round(hours * 10) / 10 : null;
+    const rawHours = parsed?.hours;
+    const numericHours = typeof rawHours === "number" ? rawHours : Number(String(rawHours ?? "").replace(",", "."));
+    const validHours = Number.isFinite(numericHours) && numericHours > 0
+      ? Math.round(numericHours * 10) / 10
+      : null;
+
+    const groundingChunks = geminiData?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const groundingSources = groundingChunks
+      .map((c) => c?.web?.uri || c?.web?.title)
+      .filter(Boolean)
+      .slice(0, 5);
 
     return new Response(
       JSON.stringify({
         gameName,
         query: searchQuery,
+        model,
         source: typeof parsed?.source === "string" ? parsed.source : "",
         range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
         hours: validHours,
         note: typeof parsed?.note === "string" ? parsed.note : "",
-        rawPreview: validHours === null ? rawText.slice(0, 300) : undefined,
+        groundingSources,
+        rawPreview: validHours === null ? rawText.slice(0, 400) : undefined,
       }),
       { status: 200, headers: corsHeaders }
     );
