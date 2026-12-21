@@ -29,14 +29,14 @@ export async function onRequestPost(context) {
     }
 
     const prompt = [
-      `Vyhledej a odhadni celkový čas potřebný na 100% achievementy / platinu pro hru na základě dotazu: ${searchQuery}`,
-      "Vrať POUZE platný JSON objekt (bez markdown bloků) ve tvaru:",
+      `Vyhledej na webu a odhadni celkový čas potřebný na 100% achievementy / platinu pro hru na základě dotazu: ${searchQuery}`,
+      "Vrať POUZE čistý JSON objekt (žádný text kolem, žádné ```json bloky) ve tvaru:",
       '{"hours": <číslo v hodinách nebo null>, "note": "<stručné shrnutí zdroje/rozsahu česky>"}',
-      "Pokud je uveden rozsah (např. 40-60 h), použij střed nebo konzervativní odhad v hodinách."
+      "Nepoužívej výchozí hodnotu 30. Pokud je uveden rozsah (např. 40-60 h), vrať střed rozsahu."
     ].join("\n");
 
     const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const geminiRes = await fetch(endpoint, {
       method: "POST",
@@ -46,7 +46,6 @@ export async function onRequestPost(context) {
         tools: [{ google_search: {} }],
         generationConfig: {
           temperature: 0.2,
-          responseMimeType: "application/json",
         },
       }),
     });
@@ -68,10 +67,13 @@ export async function onRequestPost(context) {
 
     let parsed = null;
     try {
-      parsed = JSON.parse(rawText);
+      const cleaned = rawText.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+      parsed = JSON.parse(cleaned);
     } catch {
       const match = rawText.match(/\{[\s\S]*\}/);
-      if (match) parsed = JSON.parse(match[0]);
+      if (match) {
+        parsed = JSON.parse(match[0]);
+      }
     }
 
     const hours = Number(parsed?.hours);
@@ -83,6 +85,7 @@ export async function onRequestPost(context) {
         query: searchQuery,
         hours: validHours,
         note: typeof parsed?.note === "string" ? parsed.note : "",
+        rawPreview: validHours === null ? rawText.slice(0, 300) : undefined,
       }),
       { status: 200, headers: corsHeaders }
     );
