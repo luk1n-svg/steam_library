@@ -1,7 +1,8 @@
 const SUPABASE_URL = 'https://vqrypafqzjlhtdidazpp.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxcnlwYWZxempsaHRkaWRhenBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNTE3ODgsImV4cCI6MjExMjkyNzc4OH0.GvOmySurpCMBHgEuXPKcJ9p757LzFBoe6q-ujSs7g28';
 
-// Zamezí nekonečnému čekání getSession() / dotazů na zaseknutý Web Lock
+const AI_ESTIMATE_CACHE_VERSION = 'v3';
+
 const noOpLock = async (_name, _acquireTimeout, fn) => {
   return await fn();
 };
@@ -17,7 +18,6 @@ export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABAS
   }
 });
 
-// Diagnostika: vypíše do konzole každou změnu přihlášení
 supabaseClient.auth.onAuthStateChange((event, session) => {
   console.log('[Auth]', event, session ? `Přihlášen (${session.user.email})` : 'Bez session');
 });
@@ -85,40 +85,74 @@ export function handleImgError(img, appId, gameName, isSmall = false) {
   }
 }
 
+function readLocalAiMeta() {
+  try {
+    const raw = localStorage.getItem(`tc_ai_meta_${AI_ESTIMATE_CACHE_VERSION}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalAiMeta(metaMap) {
+  try {
+    localStorage.setItem(`tc_ai_meta_${AI_ESTIMATE_CACHE_VERSION}`, JSON.stringify(metaMap));
+  } catch {
+    // Ignorovat chyby kvóty storage
+  }
+}
+
 export async function loadAiEstimates() {
+  const localMeta = readLocalAiMeta();
   const { data, error } = await supabaseClient
     .from('game_ai_estimates')
     .select('app_id, completionist_hours');
 
   if (!error && data) {
     state.aiEstimates = {};
+    state.aiEstimateMeta = {};
     data.forEach(row => {
+      const appId = Number(row.app_id);
       const val = Number(row.completionist_hours);
       if (Number.isFinite(val) && val > 0) {
-        state.aiEstimates[row.app_id] = val;
+        const meta = localMeta[appId];
+        if (meta && meta.version && meta.version !== AI_ESTIMATE_CACHE_VERSION) {
+          return;
+        }
+        state.aiEstimates[appId] = val;
+        if (meta) state.aiEstimateMeta[appId] = meta;
       }
     });
   }
 }
 
 export async function fetchAiEstimateForGame(appId, gameName, { force = false } = {}) {
-  if (!force && state.aiEstimates && Number(state.aiEstimates[appId]) > 0) {
-    return Number(state.aiEstimates[appId]);
+  const numericAppId = Number(appId);
+  const localMeta = readLocalAiMeta();
+  const cachedMeta = localMeta[numericAppId];
+
+  if (
+    !force &&
+    state.aiEstimates &&
+    Number(state.aiEstimates[numericAppId]) > 0 &&
+    cachedMeta?.version === AI_ESTIMATE_CACHE_VERSION
+  ) {
+    return Number(state.aiEstimates[numericAppId]);
   }
 
   state.pendingAiAppIds = state.pendingAiAppIds || new Set();
-  if (state.pendingAiAppIds.has(appId)) {
+  if (state.pendingAiAppIds.has(numericAppId)) {
     return null;
   }
 
-  state.pendingAiAppIds.add(appId);
-  const query = `"${gameName}" completionist howlongtobeat OR platinum trophy guide hours`;
+  state.pendingAiAppIds.add(numericAppId);
+  const query = `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
   try {
     const res = await fetch('/api/estimate-platinum', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ appId, gameName, query, force })
+      body: JSON.stringify({ appId: numericAppId, gameName, query, force })
     });
 
     if (!res.ok) return null;
@@ -126,19 +160,26 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
     const hours = Number(data?.hours ?? data?.completionist_hours ?? data?.hours_100);
     if (!Number.isFinite(hours) || hours <= 0) return null;
 
-    state.aiEstimates = state.aiEstimates || {};
-    state.aiEstimates[appId] = hours;
-
-    state.aiEstimateMeta = state.aiEstimateMeta || {};
-    state.aiEstimateMeta[appId] = {
+    const metaEntry = {
+      version: AI_ESTIMATE_CACHE_VERSION,
       source: data?.source || '',
       rangeFound: data?.range_found || '',
-      note: data?.note || ''
+      note: data?.note || '',
+      groundingSources: Array.isArray(data?.groundingSources) ? data.groundingSources : [],
+      updatedAt: new Date().toISOString()
     };
+
+    state.aiEstimates = state.aiEstimates || {};
+    state.aiEstimates[numericAppId] = hours;
+    state.aiEstimateMeta = state.aiEstimateMeta || {};
+    state.aiEstimateMeta[numericAppId] = metaEntry;
+
+    localMeta[numericAppId] = metaEntry;
+    writeLocalAiMeta(localMeta);
 
     await supabaseClient.from('game_ai_estimates').upsert(
       {
-        app_id: appId,
+        app_id: numericAppId,
         game_name: gameName,
         completionist_hours: hours
       },
@@ -147,21 +188,26 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
 
     return hours;
   } finally {
-    state.pendingAiAppIds.delete(appId);
+    state.pendingAiAppIds.delete(numericAppId);
   }
 }
 
 export async function prefetchAiEstimates(games, { concurrency = 3, onProgress } = {}) {
-  const queue = (games || []).filter(
-    g => g && !g.is_platinum && !state.aiEstimates?.[g.app_id] && !state.pendingAiAppIds?.has(g.app_id)
-  );
+  const localMeta = readLocalAiMeta();
+  const queue = (games || []).filter(g => {
+    if (!g || g.is_platinum) return false;
+    const appId = Number(g.app_id);
+    if (state.pendingAiAppIds?.has(appId)) return false;
+    const hasCurrentVersion = Boolean(state.aiEstimates?.[appId]) && localMeta[appId]?.version === AI_ESTIMATE_CACHE_VERSION;
+    return !hasCurrentVersion;
+  });
   if (queue.length === 0) return;
 
   let index = 0;
   async function worker() {
     while (index < queue.length) {
       const game = queue[index++];
-      const hours = await fetchAiEstimateForGame(game.app_id, game.name).catch(() => null);
+      const hours = await fetchAiEstimateForGame(game.app_id, game.name, { force: true }).catch(() => null);
       if (hours && typeof onProgress === 'function') {
         onProgress(game, hours);
       }
@@ -181,12 +227,11 @@ export function estimateRemainingHours(game) {
     return { status: 'done', label: 'Hotovo', hours: 0, source: 'done' };
   }
 
-  // 1. Primárně AI odhad (funguje i při 0 hodinách a 0 achievementech)
-  const aiTotal = Number(state.aiEstimates?.[game.app_id] || 0);
+  const aiTotal = Number(state.aiEstimates?.[Number(game.app_id)] || 0);
   if (Number.isFinite(aiTotal) && aiTotal > 0) {
     const remaining = Math.max(0.5, aiTotal - played);
     const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
-    const meta = state.aiEstimateMeta?.[game.app_id] || {};
+    const meta = state.aiEstimateMeta?.[Number(game.app_id)] || {};
     return {
       status: 'ok',
       label: `~${rounded} h`,
@@ -199,7 +244,6 @@ export function estimateRemainingHours(game) {
     };
   }
 
-  // 2. Záloha podle vlastního tempa, pokud už je něco odehráno a odemčeno
   const ratio = total > 0 ? unlocked / total : 0;
   if (unlocked >= 2 && ratio >= 0.1 && played > 0) {
     const remaining = (played / unlocked) * (total - unlocked) * 1.15;
@@ -207,7 +251,7 @@ export function estimateRemainingHours(game) {
     return { status: 'ok', label: `~${rounded} h`, hours: remaining, source: 'linear' };
   }
 
-  if (state.pendingAiAppIds?.has(game.app_id)) {
+  if (state.pendingAiAppIds?.has(Number(game.app_id))) {
     return { status: 'loading', label: 'Načítám AI...', hours: Infinity, source: 'ai_pending' };
   }
 

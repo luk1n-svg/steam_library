@@ -61,12 +61,15 @@ export async function refreshAiEstimateForGame(appId, gameName) {
       if (input) input.value = '';
     }
     renderGames();
-    showToast(`AI odhad ("${gameName}" all achievements time): ~${hours} h celkem`, 'success');
+    const meta = state.aiEstimateMeta?.[Number(appId)];
+    const sourceInfo = meta?.rangeFound ? ` (${meta.rangeFound}, ${meta.source || 'AI'})` : '';
+    showToast(`AI odhad${sourceInfo}: ~${hours} h celkem`, 'success');
     return hours;
   }
   showToast(`AI odhad pro ${gameName} se nepodařilo získat.`, 'error');
   return null;
 }
+
 
 function ensureDetailAiButton() {
   const customInput = document.getElementById('detail-custom-hours-input');
@@ -835,9 +838,11 @@ export function renderGames() {
 
       summaryBanner.classList.remove('hidden');
 
-      const missingAiGames = filtered.filter(
-        g => !g.is_platinum && getCustomPlatinumHours(g.app_id) === null && !state.aiEstimates?.[g.app_id]
-      );
+      const missingAiGames = filtered.filter(g => {
+  if (g.is_platinum || getCustomPlatinumHours(g.app_id) !== null) return false;
+  const meta = state.aiEstimateMeta?.[Number(g.app_id)];
+  return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
+});
 
       if (missingAiGames.length > 0) {
         prefetchAiEstimates(missingAiGames, {
