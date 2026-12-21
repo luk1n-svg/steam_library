@@ -51,6 +51,51 @@ export function getEffectiveEstimate(game, userId = state.currentUser?.id) {
   return estimateRemainingHours(game);
 }
 
+export async function refreshAiEstimateForGame(appId, gameName) {
+  if (!appId || !gameName) return null;
+  const hours = await fetchAiEstimateForGame(appId, gameName, { force: true });
+  if (hours) {
+    setCustomPlatinumHours(appId, null);
+    if (activeDetailAppId === appId) {
+      const input = document.getElementById('detail-custom-hours-input');
+      if (input) input.value = '';
+    }
+    renderGames();
+    showToast(`AI odhad ("${gameName}" all achievements time): ~${hours} h celkem`, 'success');
+    return hours;
+  }
+  showToast(`AI odhad pro ${gameName} se nepodařilo získat.`, 'error');
+  return null;
+}
+
+function ensureDetailAiButton() {
+  const customInput = document.getElementById('detail-custom-hours-input');
+  const saveBtn = customInput?.parentElement?.querySelector('button[onclick="handleSaveDetailCustomHours()"]');
+  if (!customInput || !saveBtn) return;
+  if (document.getElementById('detail-ai-refresh-btn')) return;
+
+  const aiBtn = document.createElement('button');
+  aiBtn.id = 'detail-ai-refresh-btn';
+  aiBtn.type = 'button';
+  aiBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition cursor-pointer whitespace-nowrap';
+  aiBtn.textContent = '🤖 Přepočítat AI';
+  aiBtn.onclick = async () => {
+    const game = state.userGames.find(g => g.app_id === activeDetailAppId);
+    if (!game) return;
+    aiBtn.disabled = true;
+    const prevText = aiBtn.textContent;
+    aiBtn.textContent = '🤖 Zjišťuji...';
+    try {
+      await refreshAiEstimateForGame(game.app_id, game.name);
+    } finally {
+      aiBtn.disabled = false;
+      aiBtn.textContent = prevText;
+    }
+  };
+
+  saveBtn.insertAdjacentElement('afterend', aiBtn);
+}
+
 function buildGoogleGuideUrl(gameName, achName) {
   const q = `${gameName} "${achName}" achievement guide`;
   return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -228,6 +273,8 @@ export async function openGameDetailModal(appId) {
 
   const modal = document.getElementById('game-detail-modal');
   const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`;
+
+  ensureDetailAiButton();
 
   document.getElementById('detail-banner-img').src = headerImg;
   document.getElementById('detail-title').textContent = game.name;
@@ -905,3 +952,4 @@ window.closeGameDetailModal = closeGameDetailModal;
 window.refreshGameAchievements = refreshGameAchievements;
 window.filterDetailAchievements = filterDetailAchievements;
 window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
+window.refreshAiEstimateForGame = refreshAiEstimateForGame;

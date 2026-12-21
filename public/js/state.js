@@ -92,14 +92,17 @@ export async function loadAiEstimates() {
   if (!error && data) {
     state.aiEstimates = {};
     data.forEach(row => {
-      state.aiEstimates[row.app_id] = Number(row.completionist_hours);
+      const val = Number(row.completionist_hours);
+      if (Number.isFinite(val) && val > 0) {
+        state.aiEstimates[row.app_id] = val;
+      }
     });
   }
 }
 
-export async function fetchAiEstimateForGame(appId, gameName) {
-  if (state.aiEstimates && state.aiEstimates[appId]) {
-    return state.aiEstimates[appId];
+export async function fetchAiEstimateForGame(appId, gameName, { force = false } = {}) {
+  if (!force && state.aiEstimates && Number(state.aiEstimates[appId]) > 0) {
+    return Number(state.aiEstimates[appId]);
   }
 
   state.pendingAiAppIds = state.pendingAiAppIds || new Set();
@@ -108,26 +111,31 @@ export async function fetchAiEstimateForGame(appId, gameName) {
   }
 
   state.pendingAiAppIds.add(appId);
+  const query = `"${gameName}" all achievements time`;
+
   try {
     const res = await fetch('/api/estimate-platinum', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gameName })
+      body: JSON.stringify({ appId, gameName, query, force })
     });
 
     if (!res.ok) return null;
     const data = await res.json();
-    const hours = Number(data?.hours);
+    const hours = Number(data?.hours ?? data?.completionist_hours ?? data?.hours_100);
     if (!Number.isFinite(hours) || hours <= 0) return null;
 
     state.aiEstimates = state.aiEstimates || {};
     state.aiEstimates[appId] = hours;
 
-    await supabaseClient.from('game_ai_estimates').upsert({
-      app_id: appId,
-      game_name: gameName,
-      completionist_hours: hours
-    });
+    await supabaseClient.from('game_ai_estimates').upsert(
+      {
+        app_id: appId,
+        game_name: gameName,
+        completionist_hours: hours
+      },
+      { onConflict: 'app_id' }
+    );
 
     return hours;
   } finally {
@@ -166,8 +174,8 @@ export function estimateRemainingHours(game) {
   }
 
   // 1. Primárně AI odhad (funguje i při 0 hodinách a 0 achievementech)
-  const aiTotal = state.aiEstimates?.[game.app_id];
-  if (aiTotal && aiTotal > 0) {
+  const aiTotal = Number(state.aiEstimates?.[game.app_id] || 0);
+  if (Number.isFinite(aiTotal) && aiTotal > 0) {
     const remaining = Math.max(0.5, aiTotal - played);
     const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
     return { status: 'ok', label: `~${rounded} h`, hours: remaining, totalAi: aiTotal, source: 'ai' };
