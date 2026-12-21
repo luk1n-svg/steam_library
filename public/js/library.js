@@ -71,7 +71,10 @@ export async function refreshAiEstimateForGame(appId, gameName) {
 }
 
 
+<<<<<<< HEAD
 
+=======
+>>>>>>> 7dcfb5f7b4965ba8106675f8ec0af714b43b8045
 function ensureDetailAiButton() {
   const customInput = document.getElementById('detail-custom-hours-input');
   const saveBtn = customInput?.parentElement?.querySelector('button[onclick="handleSaveDetailCustomHours()"]');
@@ -844,7 +847,10 @@ export function renderGames() {
   const meta = state.aiEstimateMeta?.[Number(g.app_id)];
   return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
 });
+<<<<<<< HEAD
 
+=======
+>>>>>>> 7dcfb5f7b4965ba8106675f8ec0af714b43b8045
 
       if (missingAiGames.length > 0) {
         prefetchAiEstimates(missingAiGames, {
