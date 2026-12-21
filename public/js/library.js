@@ -71,6 +71,7 @@ export async function refreshAiEstimateForGame(appId, gameName) {
 }
 
 
+
 function ensureDetailAiButton() {
   const customInput = document.getElementById('detail-custom-hours-input');
   const saveBtn = customInput?.parentElement?.querySelector('button[onclick="handleSaveDetailCustomHours()"]');
@@ -843,6 +844,7 @@ export function renderGames() {
   const meta = state.aiEstimateMeta?.[Number(g.app_id)];
   return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
 });
+
 
       if (missingAiGames.length > 0) {
         prefetchAiEstimates(missingAiGames, {

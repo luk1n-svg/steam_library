@@ -125,7 +125,7 @@ export default {
       }
     }
 
-    // 2b. ENDPOINT: Detailní seznam achievementů pro jednu hru (splněné nahoře, pak nesplněné)
+    // 2b. ENDPOINT: Detailní seznam achievementů pro jednu hru
     if (url.pathname === "/api/steam-game-achievements" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -203,7 +203,7 @@ export default {
       }
     }
 
-    // 2c. ENDPOINT: Žánry ze Steam Store API (pro pavučinový graf v Replay)
+    // 2c. ENDPOINT: Žánry ze Steam Store API
     if (url.pathname === "/api/steam-genres" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -237,79 +237,109 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: AI odhad času do 100 % podle názvu a typu/žánru hry
+    // 3. ENDPOINT: AI odhad času do 100 % s Google Search groundingem (bez fallbacku na 30 h)
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const body = await request.json();
-        const gameName = (body?.gameName || "").trim();
+        const gameName = String(body?.gameName || "").trim();
+        const customQuery = String(body?.query || "").trim();
         if (!gameName) {
           return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
         }
-
-        const estimateByGenreFallback = (name) => {
-          const n = name.toLowerCase();
-          if (/(rpg|witcher|elden|skyrim|persona|final fantasy|baldur|cyberpunk|monster hunter)/.test(n)) return 95;
-          if (/(lego|adventure|life is strange|telltale|portal|firewatch|journey|stray)/.test(n)) return 18;
-          if (/(souls|bloodborne|sekiro|hollow knight|celeste|dead cells|hades)/.test(n)) return 55;
-          if (/(call of duty|battlefield|halo|doom|resident evil|metro|tomb raider)/.test(n)) return 26;
-          if (/(civilization|total war|hoi4|eu4|stellaris|rimworld|factorio)/.test(n)) return 140;
-          return 30;
-        };
 
         const apiKey = env.GEMINI_API_KEY;
         if (!apiKey) {
           return new Response(
             JSON.stringify({
-              hours: estimateByGenreFallback(gameName),
-              source: "fallback",
-              warning: "GEMINI_API_KEY nebyl v runtime nalezen, použit záložní odhad."
+              error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
+              code: "MISSING_GEMINI_API_KEY"
             }),
-            { status: 200, headers: corsHeaders }
+            { status: 500, headers: corsHeaders }
           );
         }
 
-        const prompt = [
-          `Odhadni průměrný počet hodin potřebných k získání 100 % achievementů / platiny ve hře "${gameName}".`,
-          `Pokud neznáš přesné statistiky, proveď kvalifikovaný odhad podle typu a žánru hry (např. krátká indie/logická hra ~4-12 h, lineární příběhová akce ~15-30 h, RPG/open-world/soulslike ~50-120 h, rozsáhlé grind/MMO/strategie ~150+ h).`,
-          `Nikdy neodpovídej "nevím" ani rozsahem. Vrať POUZE jedno kladné celé číslo (např. 24).`
-        ].join(" ");
+        const searchQuery =
+          customQuery ||
+          `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                temperature: 0.2,
-                maxOutputTokens: 32,
-                thinkingConfig: { thinkingBudget: 0 }
-              }
-            })
-          }
-        );
+        const prompt = [
+          `Use Google Search to find the real completionist / 100% achievements / Platinum Trophy playtime for "${gameName}".`,
+          `Search query: ${searchQuery}`,
+          `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
+          `Ignore Main Story and Main + Extras. If only a range is reported, use its midpoint rounded to 0.5h.`,
+          `If no reliable source matches, set hours to null. Never invent a default fallback number.`,
+          `Return ONLY JSON: {"source":"...","range_found":"...","hours":number|null,"note":"..."}`
+        ].join("\n");
+
+        const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        const geminiRes = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json"
+            }
+          })
+        });
 
         if (!geminiRes.ok) {
+          const errText = await geminiRes.text();
           return new Response(
-            JSON.stringify({
-              hours: estimateByGenreFallback(gameName),
-              source: "fallback",
-              warning: "Gemini API vrátilo chybu, použit záložní odhad."
-            }),
-            { status: 200, headers: corsHeaders }
+            JSON.stringify({ error: `Gemini API chyba (${geminiRes.status}): ${errText}` }),
+            { status: 502, headers: corsHeaders }
           );
         }
 
         const geminiData = await geminiRes.json();
-        const rawText = (geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
-        const match = rawText.match(/\d+/);
-        const parsedHours = match ? Number(match[0]) : NaN;
-        const hours = Number.isFinite(parsedHours) && parsedHours > 0
-          ? Math.min(2000, Math.round(parsedHours))
-          : estimateByGenreFallback(gameName);
+        const rawText =
+          geminiData?.candidates?.[0]?.content?.parts
+            ?.map(p => p?.text || "")
+            .join("")
+            .trim() || "";
 
-        return new Response(JSON.stringify({ hours, source: "ai" }), { status: 200, headers: corsHeaders });
+        let parsed = null;
+        try {
+          const cleaned = rawText.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+          parsed = JSON.parse(cleaned);
+        } catch {
+          const match = rawText.match(/\{[\s\S]*\}/);
+          if (match) {
+            try { parsed = JSON.parse(match[0]); } catch { parsed = null; }
+          }
+        }
+
+        const rawHours = parsed?.hours;
+        const numericHours = typeof rawHours === "number"
+          ? rawHours
+          : Number(String(rawHours ?? "").replace(",", "."));
+        const hours = Number.isFinite(numericHours) && numericHours > 0
+          ? Math.min(2000, Math.round(numericHours * 10) / 10)
+          : null;
+
+        const groundingChunks = geminiData?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const groundingSources = groundingChunks
+          .map(c => c?.web?.uri || c?.web?.title)
+          .filter(Boolean)
+          .slice(0, 5);
+
+        return new Response(
+          JSON.stringify({
+            gameName,
+            model,
+            source: typeof parsed?.source === "string" ? parsed.source : "ai",
+            range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
+            hours,
+            note: typeof parsed?.note === "string" ? parsed.note : "",
+            groundingSources,
+            rawPreview: hours === null ? rawText.slice(0, 400) : undefined
+          }),
+          { status: 200, headers: corsHeaders }
+        );
       } catch (err) {
         return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: corsHeaders });
       }

@@ -157,6 +157,17 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
 
     if (!res.ok) return null;
     const data = await res.json();
+
+    if (
+      data?.source === 'fallback' ||
+      data?.warning ||
+      data?.code === 'MISSING_GEMINI_API_KEY' ||
+      data?.error
+    ) {
+      console.warn('[AI Estimate] Ignoruji neplatnou / fallback odpověď:', data);
+      return null;
+    }
+
     const hours = Number(data?.hours ?? data?.completionist_hours ?? data?.hours_100);
     if (!Number.isFinite(hours) || hours <= 0) return null;
 

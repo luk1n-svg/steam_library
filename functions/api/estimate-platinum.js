@@ -23,10 +23,13 @@ export async function onRequestPost(context) {
       );
     }
 
-    const apiKey = env.GEMINI_API_KEY;
+    const apiKey = env?.GEMINI_API_KEY;
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ error: "Na serveru chybí GEMINI_API_KEY v Environment Variables." }),
+        JSON.stringify({
+          error: "Na serveru chybí GEMINI_API_KEY v runtime environmentu.",
+          code: "MISSING_GEMINI_API_KEY",
+        }),
         { status: 500, headers: corsHeaders }
       );
     }
@@ -39,12 +42,11 @@ export async function onRequestPost(context) {
       `Rules:`,
       `- Ignore Main Story and Main + Extras times.`,
       `- If only a range is reported, compute its midpoint (rounded to 0.5h).`,
-      `- Do NOT invent a round fallback number if no source matches.`,
+      `- Do NOT invent a fallback number if no source matches; return hours: null.`,
       `- Return ONLY a raw JSON object with keys: source, range_found, hours, note.`,
-      `Example schema: {"source":"HowLongToBeat","range_found":"45-55 h","hours":50,"note":"Stručně česky"}`
     ].join("\n");
 
-    const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+    const model = env?.GEMINI_MODEL || "gemini-2.5-flash";
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const geminiRes = await fetch(endpoint, {
@@ -91,12 +93,17 @@ export async function onRequestPost(context) {
     }
 
     const rawHours = parsed?.hours;
-    const numericHours = typeof rawHours === "number" ? rawHours : Number(String(rawHours ?? "").replace(",", "."));
-    const validHours = Number.isFinite(numericHours) && numericHours > 0
-      ? Math.round(numericHours * 10) / 10
-      : null;
+    const numericHours =
+      typeof rawHours === "number"
+        ? rawHours
+        : Number(String(rawHours ?? "").replace(",", "."));
+    const validHours =
+      Number.isFinite(numericHours) && numericHours > 0
+        ? Math.round(numericHours * 10) / 10
+        : null;
 
-    const groundingChunks = geminiData?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const groundingChunks =
+      geminiData?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
     const groundingSources = groundingChunks
       .map((c) => c?.web?.uri || c?.web?.title)
       .filter(Boolean)
