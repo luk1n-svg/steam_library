@@ -1,4 +1,5 @@
-import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout, openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './auth.js';
+import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
+import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
   loadUserData,
   handleSteamImport,

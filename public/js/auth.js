@@ -225,37 +225,3 @@ export function initAuthListeners() {
 
   void initAuth();
 }
-
-export function openProfileModal() {
-  document.getElementById('profile-modal')?.classList.remove('hidden');
-}
-
-export function closeProfileModal() {
-  document.getElementById('profile-modal')?.classList.add('hidden');
-}
-
-export function toggleProfileEdit() {
-  document.getElementById('profile-edit-form')?.classList.toggle('hidden');
-}
-
-export async function handleSaveProfile(e) {
-  e.preventDefault();
-  if (!state.currentUser) return;
-  const username = document.getElementById('edit-profile-username')?.value.trim();
-  const avatar_url = document.getElementById('edit-profile-avatar')?.value.trim() || null;
-  const banner_url = document.getElementById('edit-profile-banner')?.value.trim() || null;
-  const bio = document.getElementById('edit-profile-bio')?.value.trim() || null;
-
-  const { error } = await supabaseClient
-    .from('profiles')
-    .update({ username, avatar_url, banner_url, bio })
-    .eq('id', state.currentUser.id);
-
-  if (error) {
-    showToast('Chyba při ukládání profilu: ' + error.message, 'error');
-    return;
-  }
-
-  showToast('Profil uložen.', 'success');
-  toggleProfileEdit();
-}
