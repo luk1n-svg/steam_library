@@ -30,6 +30,7 @@ export const state = {
   customLists: [],
   listItems: [],
   aiEstimates: {},
+  aiEstimateMeta: {},
   pendingAiAppIds: new Set(),
   activeFilter: 'all',
   selectedColor: '#38bdf8',
@@ -111,7 +112,7 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
   }
 
   state.pendingAiAppIds.add(appId);
-  const query = `"${gameName}" all achievements time`;
+  const query = `"${gameName}" completionist howlongtobeat OR platinum trophy guide hours`;
 
   try {
     const res = await fetch('/api/estimate-platinum', {
@@ -127,6 +128,13 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
 
     state.aiEstimates = state.aiEstimates || {};
     state.aiEstimates[appId] = hours;
+
+    state.aiEstimateMeta = state.aiEstimateMeta || {};
+    state.aiEstimateMeta[appId] = {
+      source: data?.source || '',
+      rangeFound: data?.range_found || '',
+      note: data?.note || ''
+    };
 
     await supabaseClient.from('game_ai_estimates').upsert(
       {
@@ -178,7 +186,17 @@ export function estimateRemainingHours(game) {
   if (Number.isFinite(aiTotal) && aiTotal > 0) {
     const remaining = Math.max(0.5, aiTotal - played);
     const rounded = remaining < 10 ? remaining.toFixed(1) : Math.round(remaining);
-    return { status: 'ok', label: `~${rounded} h`, hours: remaining, totalAi: aiTotal, source: 'ai' };
+    const meta = state.aiEstimateMeta?.[game.app_id] || {};
+    return {
+      status: 'ok',
+      label: `~${rounded} h`,
+      hours: remaining,
+      totalAi: aiTotal,
+      source: 'ai',
+      aiSource: meta.source || '',
+      rangeFound: meta.rangeFound || '',
+      aiNote: meta.note || ''
+    };
   }
 
   // 2. Záloha podle vlastního tempa, pokud už je něco odehráno a odemčeno

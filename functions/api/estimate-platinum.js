@@ -11,7 +11,10 @@ export async function onRequestPost(context) {
   try {
     const body = await request.json();
     const gameName = String(body?.gameName || "").trim();
-    const searchQuery = String(body?.query || `"${gameName}" all achievements time`).trim();
+    const customQuery = String(body?.query || "").trim();
+    const searchQuery =
+      customQuery ||
+      `"${gameName}" completionist howlongtobeat OR platinum trophy guide hours`;
 
     if (!gameName) {
       return new Response(
@@ -29,14 +32,24 @@ export async function onRequestPost(context) {
     }
 
     const prompt = [
-      `Vyhledej na webu a odhadni celkový čas potřebný na 100% achievementy / platinu pro hru na základě dotazu: ${searchQuery}`,
-      "Vrať POUZE čistý JSON objekt (žádný text kolem, žádné ```json bloky) ve tvaru:",
-      '{"hours": <číslo v hodinách nebo null>, "note": "<stručné shrnutí zdroje/rozsahu česky>"}',
-      "Nepoužívej výchozí hodnotu 30. Pokud je uveden rozsah (např. 40-60 h), vrať střed rozsahu."
+      `Find the average time to achieve 100% achievements / Platinum Trophy for the video game "${gameName}".`,
+      `Search query: ${searchQuery}`,
+      `Check specifically:`,
+      `- HowLongToBeat "Completionist" time`,
+      `- Trophy/Achievement guides (PSNProfiles, PowerPyx, TrueAchievements, Steam guides) "Approximate amount of time to platinum"`,
+      ``,
+      `STRICT RULES:`,
+      `- IGNORE "Main Story" and "Main + Sides/Extras" times completely.`,
+      `- If a guide gives a range (e.g. 30-35 hours), pick the upper-middle value (e.g. 32.5 or 33).`,
+      `- Do NOT guess a default value like 30.`,
+      `- If you genuinely cannot find any completionist/platinum time, return null for hours.`,
+      ``,
+      `Return ONLY valid JSON (no markdown, no extra text):`,
+      `{"source": "<site name e.g. HowLongToBeat/PSNProfiles>", "range_found": "<e.g. 30-35 h>", "hours": <number or null>, "note": "<brief Czech summary>"}`
     ].join("\n");
 
     const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-    const endpoint = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const geminiRes = await fetch(endpoint, {
       method: "POST",
@@ -83,6 +96,8 @@ export async function onRequestPost(context) {
       JSON.stringify({
         gameName,
         query: searchQuery,
+        source: typeof parsed?.source === "string" ? parsed.source : "",
+        range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
         hours: validHours,
         note: typeof parsed?.note === "string" ? parsed.note : "",
         rawPreview: validHours === null ? rawText.slice(0, 300) : undefined,
