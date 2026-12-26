@@ -274,8 +274,8 @@ export default {
         const configuredModel = String(env.GEMINI_MODEL || "").trim().replace(/^models\//, "");
         const candidateModels = [
           configuredModel,
+          "gemini-3.5-flash-lite",
           "gemini-2.5-flash",
-          "gemini-2.5-flash-lite",
         ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
         const apiVersions = ["v1beta", "v1"];
@@ -285,6 +285,7 @@ export default {
         let lastStatus = 502;
         let usedModel = candidateModels[0];
         let usedVersion = "v1beta";
+        const attemptedErrors = [];
 
         const requestPayload = {
           contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -312,6 +313,9 @@ export default {
 
             lastStatus = res.status;
             lastErrText = await res.text();
+            usedModel = modelName;
+            usedVersion = version;
+            attemptedErrors.push(`${modelName}/${version}: ${res.status}`);
 
             // U 404 zkus další model / verzi; u jiných chyb (např. 401/403/429) přestaň zkoušet
             if (res.status !== 404) {
@@ -323,7 +327,7 @@ export default {
         if (!geminiRes || !geminiRes.ok) {
           return new Response(
             JSON.stringify({
-              error: `Gemini API chyba (${lastStatus}) [${usedModel}/${usedVersion}]: ${lastErrText}`,
+              error: `Gemini API chyba (${lastStatus}) [${usedModel}/${usedVersion}] (zkoušeno: ${attemptedErrors.join(", ")}): ${lastErrText}`,
             }),
             { status: 502, headers: corsHeaders }
           );
