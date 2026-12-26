@@ -247,18 +247,16 @@ export default {
           return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
         }
 
-        const apiKey = env.GEMINI_API_KEY;
+        const apiKey = String(env.GEMINI_API_KEY || "").trim();
         if (!apiKey) {
-  return new Response(
-    JSON.stringify({
-      error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
-      code: "MISSING_GEMINI_API_KEY",
-      envKeys: Object.keys(env || {}),
-    }),
-    { status: 500, headers: corsHeaders }
-  );
-}
-
+          return new Response(
+            JSON.stringify({
+              error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
+              code: "MISSING_GEMINI_API_KEY",
+            }),
+            { status: 500, headers: corsHeaders }
+          );
+        }
 
         const searchQuery =
           customQuery ||
@@ -270,29 +268,63 @@ export default {
           `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
           `Ignore Main Story and Main + Extras. If only a range is reported, use its midpoint rounded to 0.5h.`,
           `If no reliable source matches, set hours to null. Never invent a default fallback number.`,
-          `Return ONLY JSON: {"source":"...","range_found":"...","hours":number|null,"note":"..."}`
+          `Return ONLY valid JSON without markdown fences: {"source":"...","range_found":"...","hours":number|null,"note":"..."}`
         ].join("\n");
 
-        const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const configuredModel = String(env.GEMINI_MODEL || "").trim().replace(/^models\//, "");
+        const candidateModels = [
+          configuredModel,
+          "gemini-2.5-flash",
+          "gemini-2.5-flash-lite",
+        ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
-        const geminiRes = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            tools: [{ google_search: {} }],
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: "application/json"
+        const apiVersions = ["v1beta", "v1"];
+
+        let geminiRes = null;
+        let lastErrText = "";
+        let lastStatus = 502;
+        let usedModel = candidateModels[0];
+        let usedVersion = "v1beta";
+
+        const requestPayload = {
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.1,
+          },
+        };
+
+        outer: for (const modelName of candidateModels) {
+          for (const version of apiVersions) {
+            const endpoint = `https://generativelanguage.googleapis.com/${version}/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const res = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(requestPayload),
+            });
+
+            if (res.ok) {
+              geminiRes = res;
+              usedModel = modelName;
+              usedVersion = version;
+              break outer;
             }
-          })
-        });
 
-        if (!geminiRes.ok) {
-          const errText = await geminiRes.text();
+            lastStatus = res.status;
+            lastErrText = await res.text();
+
+            // U 404 zkus další model / verzi; u jiných chyb (např. 401/403/429) přestaň zkoušet
+            if (res.status !== 404) {
+              break outer;
+            }
+          }
+        }
+
+        if (!geminiRes || !geminiRes.ok) {
           return new Response(
-            JSON.stringify({ error: `Gemini API chyba (${geminiRes.status}): ${errText}` }),
+            JSON.stringify({
+              error: `Gemini API chyba (${lastStatus}) [${usedModel}/${usedVersion}]: ${lastErrText}`,
+            }),
             { status: 502, headers: corsHeaders }
           );
         }
@@ -332,7 +364,8 @@ export default {
         return new Response(
           JSON.stringify({
             gameName,
-            model,
+            model: usedModel,
+            apiVersion: usedVersion,
             source: typeof parsed?.source === "string" ? parsed.source : "ai",
             range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
             hours,
