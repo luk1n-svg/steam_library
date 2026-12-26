@@ -249,14 +249,16 @@ export default {
 
         const apiKey = env.GEMINI_API_KEY;
         if (!apiKey) {
-          return new Response(
-            JSON.stringify({
-              error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
-              code: "MISSING_GEMINI_API_KEY"
-            }),
-            { status: 500, headers: corsHeaders }
-          );
-        }
+  return new Response(
+    JSON.stringify({
+      error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
+      code: "MISSING_GEMINI_API_KEY",
+      envKeys: Object.keys(env || {}),
+    }),
+    { status: 500, headers: corsHeaders }
+  );
+}
+
 
         const searchQuery =
           customQuery ||
