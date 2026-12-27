@@ -299,7 +299,7 @@ export default {
           .filter(Boolean)
           .slice(0, 5);
 
-        // 2. Krok: Extrakce času přes bezplatné Cloudflare Workers AI
+        // 2. Krok: Extrakce času přes bezplatné Cloudflare Workers AI s fallbackem na aktuální modely
         const systemPrompt = [
           `You are a precise data extraction assistant.`,
           `From the provided web search snippets, extract the real completionist / 100% achievements / Platinum Trophy playtime in hours for the game "${gameName}".`,
@@ -310,16 +310,56 @@ export default {
           `{"source":"...","range_found":"...","hours":number|null,"note":"..."}`
         ].join("\n");
 
-        const aiModel = "@cf/meta/llama-3.1-8b-instruct";
-        const aiResponse = await env.AI.run(aiModel, {
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: `Game: ${gameName}\n\nSearch snippets:\n${contextText}` }
-          ],
-          temperature: 0.1,
-        });
+        const candidateModels = [
+          String(env.WORKERS_AI_MODEL || "").trim(),
+          "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "@cf/meta/llama-3.1-8b-instruct-fast",
+          "@cf/mistral/mistral-small-3.1-24b-instruct",
+          "@cf/google/gemma-3-12b-it",
+        ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
-        const rawText = String(aiResponse?.response || "").trim();
+        let aiResponse = null;
+        let usedModel = candidateModels[0];
+        const attemptedErrors = [];
+
+        const aiMessages = [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: `Game: ${gameName}\n\nSearch snippets:\n${contextText}` }
+        ];
+
+        for (const modelName of candidateModels) {
+          try {
+            aiResponse = await env.AI.run(modelName, {
+              messages: aiMessages,
+              temperature: 0.1,
+            });
+            usedModel = modelName;
+            break;
+          } catch (err) {
+            const msg = String(err?.message || err || "Unknown AI error");
+            attemptedErrors.push(`${modelName}: ${msg}`);
+            const isDeprecatedOrMissing = /5028|deprecated|404|not found|410|no longer available/i.test(msg);
+            if (!isDeprecatedOrMissing && modelName !== candidateModels[candidateModels.length - 1]) {
+              continue;
+            }
+          }
+        }
+
+        if (!aiResponse) {
+          return new Response(
+            JSON.stringify({
+              error: `Workers AI chyba (zkoušeno: ${attemptedErrors.join(" | ")})`,
+            }),
+            { status: 502, headers: corsHeaders }
+          );
+        }
+
+        const rawText = String(
+          aiResponse?.response ??
+          aiResponse?.output_text ??
+          aiResponse?.choices?.[0]?.message?.content ??
+          ""
+        ).trim();
 
         let parsed = null;
         try {
@@ -343,7 +383,7 @@ export default {
         return new Response(
           JSON.stringify({
             gameName,
-            model: aiModel,
+            model: usedModel,
             source: typeof parsed?.source === "string" ? parsed.source : "tavily+workers-ai",
             range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
             hours,
