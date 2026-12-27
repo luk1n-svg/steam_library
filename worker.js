@@ -237,7 +237,7 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: AI odhad času do 100 % s Google Search groundingem (bez fallbacku na 30 h)
+    // 3. ENDPOINT: Živé vyhledávání (Tavily) + Cloudflare Workers AI (zdarma)
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -247,13 +247,17 @@ export default {
           return new Response(JSON.stringify({ error: "Chybí název hry." }), { status: 400, headers: corsHeaders });
         }
 
-        const apiKey = String(env.GEMINI_API_KEY || "").trim();
-        if (!apiKey) {
+        const tavilyKey = String(env.TAVILY_API_KEY || "").trim();
+        if (!tavilyKey) {
           return new Response(
-            JSON.stringify({
-              error: "GEMINI_API_KEY není v runtime Workeru nastaven.",
-              code: "MISSING_GEMINI_API_KEY",
-            }),
+            JSON.stringify({ error: "Chybí TAVILY_API_KEY v nastavení Cloudflare." }),
+            { status: 500, headers: corsHeaders }
+          );
+        }
+
+        if (!env.AI) {
+          return new Response(
+            JSON.stringify({ error: "Chybí binding AI ve wrangler.jsonc." }),
             { status: 500, headers: corsHeaders }
           );
         }
@@ -262,83 +266,60 @@ export default {
           customQuery ||
           `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
-        const prompt = [
-          `Use Google Search to find the real completionist / 100% achievements / Platinum Trophy playtime for "${gameName}".`,
-          `Search query: ${searchQuery}`,
-          `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
-          `Ignore Main Story and Main + Extras. If only a range is reported, use its midpoint rounded to 0.5h.`,
-          `If no reliable source matches, set hours to null. Never invent a default fallback number.`,
-          `Return ONLY valid JSON without markdown fences: {"source":"...","range_found":"...","hours":number|null,"note":"..."}`
-        ].join("\n");
+        // 1. Krok: Stažení reálných výsledků z Tavily
+        const tavilyRes = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            api_key: tavilyKey,
+            query: searchQuery,
+            search_depth: "basic",
+            max_results: 5,
+            include_answer: false
+          }),
+        });
 
-        const configuredModel = String(env.GEMINI_MODEL || "").trim().replace(/^models\//, "");
-        const candidateModels = [
-          configuredModel,
-          "gemini-3.5-flash-lite",
-          "gemini-2.5-flash",
-        ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
-
-        const apiVersions = ["v1beta", "v1"];
-
-        let geminiRes = null;
-        let lastErrText = "";
-        let lastStatus = 502;
-        let usedModel = candidateModels[0];
-        let usedVersion = "v1beta";
-        const attemptedErrors = [];
-
-        const requestPayload = {
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: {
-            temperature: 0.1,
-          },
-        };
-
-        outer: for (const modelName of candidateModels) {
-          for (const version of apiVersions) {
-            const endpoint = `https://generativelanguage.googleapis.com/${version}/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-            const res = await fetch(endpoint, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(requestPayload),
-            });
-
-            if (res.ok) {
-              geminiRes = res;
-              usedModel = modelName;
-              usedVersion = version;
-              break outer;
-            }
-
-            lastStatus = res.status;
-            lastErrText = await res.text();
-            usedModel = modelName;
-            usedVersion = version;
-            attemptedErrors.push(`${modelName}/${version}: ${res.status}`);
-
-            // U 404 zkus další model / verzi; u jiných chyb (např. 401/403/429) přestaň zkoušet
-            if (res.status !== 404) {
-              break outer;
-            }
-          }
-        }
-
-        if (!geminiRes || !geminiRes.ok) {
+        if (!tavilyRes.ok) {
+          const errText = await tavilyRes.text();
           return new Response(
-            JSON.stringify({
-              error: `Gemini API chyba (${lastStatus}) [${usedModel}/${usedVersion}] (zkoušeno: ${attemptedErrors.join(", ")}): ${lastErrText}`,
-            }),
+            JSON.stringify({ error: `Tavily API chyba (${tavilyRes.status}): ${errText}` }),
             { status: 502, headers: corsHeaders }
           );
         }
 
-        const geminiData = await geminiRes.json();
-        const rawText =
-          geminiData?.candidates?.[0]?.content?.parts
-            ?.map(p => p?.text || "")
-            .join("")
-            .trim() || "";
+        const tavilyData = await tavilyRes.json();
+        const results = Array.isArray(tavilyData?.results) ? tavilyData.results : [];
+
+        const contextText = results
+          .map((r, i) => `[${i + 1}] Title: ${r.title}\nURL: ${r.url}\nSnippet: ${r.content}`)
+          .join("\n\n");
+
+        const groundingSources = results
+          .map(r => r.url)
+          .filter(Boolean)
+          .slice(0, 5);
+
+        // 2. Krok: Extrakce času přes bezplatné Cloudflare Workers AI
+        const systemPrompt = [
+          `You are a precise data extraction assistant.`,
+          `From the provided web search snippets, extract the real completionist / 100% achievements / Platinum Trophy playtime in hours for the game "${gameName}".`,
+          `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
+          `Ignore "Main Story" and "Main + Extras". If only a range is reported (e.g. "40-50 hours"), use its midpoint rounded to 0.5h (e.g. 45).`,
+          `If no reliable completionist/100% number is present in the snippets, set hours to null. Never invent a default fallback number.`,
+          `Respond with ONLY valid JSON without markdown code fences or extra text:`,
+          `{"source":"...","range_found":"...","hours":number|null,"note":"..."}`
+        ].join("\n");
+
+        const aiModel = "@cf/meta/llama-3.1-8b-instruct";
+        const aiResponse = await env.AI.run(aiModel, {
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: `Game: ${gameName}\n\nSearch snippets:\n${contextText}` }
+          ],
+          temperature: 0.1,
+        });
+
+        const rawText = String(aiResponse?.response || "").trim();
 
         let parsed = null;
         try {
@@ -359,18 +340,11 @@ export default {
           ? Math.min(2000, Math.round(numericHours * 10) / 10)
           : null;
 
-        const groundingChunks = geminiData?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        const groundingSources = groundingChunks
-          .map(c => c?.web?.uri || c?.web?.title)
-          .filter(Boolean)
-          .slice(0, 5);
-
         return new Response(
           JSON.stringify({
             gameName,
-            model: usedModel,
-            apiVersion: usedVersion,
-            source: typeof parsed?.source === "string" ? parsed.source : "ai",
+            model: aiModel,
+            source: typeof parsed?.source === "string" ? parsed.source : "tavily+workers-ai",
             range_found: typeof parsed?.range_found === "string" ? parsed.range_found : "",
             hours,
             note: typeof parsed?.note === "string" ? parsed.note : "",
