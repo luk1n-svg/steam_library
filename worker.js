@@ -329,10 +329,18 @@ export default {
 
         for (const modelName of candidateModels) {
           try {
-            aiResponse = await env.AI.run(modelName, {
-              messages: aiMessages,
-              temperature: 0.1,
-            });
+            try {
+              aiResponse = await env.AI.run(modelName, {
+                messages: aiMessages,
+                temperature: 0.1,
+                response_format: { type: "json_object" },
+              });
+            } catch (_) {
+              aiResponse = await env.AI.run(modelName, {
+                messages: aiMessages,
+                temperature: 0.1,
+              });
+            }
             usedModel = modelName;
             break;
           } catch (err) {
@@ -354,21 +362,34 @@ export default {
           );
         }
 
-        const rawText = String(
+        const rawCandidate =
           aiResponse?.response ??
+          aiResponse?.result?.response ??
           aiResponse?.output_text ??
           aiResponse?.choices?.[0]?.message?.content ??
-          ""
-        ).trim();
+          aiResponse;
 
         let parsed = null;
-        try {
-          const cleaned = rawText.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
-          parsed = JSON.parse(cleaned);
-        } catch {
-          const match = rawText.match(/\{[\s\S]*\}/);
-          if (match) {
-            try { parsed = JSON.parse(match[0]); } catch { parsed = null; }
+        let rawText = "";
+
+        if (typeof rawCandidate === "object" && rawCandidate !== null) {
+          rawText = JSON.stringify(rawCandidate);
+          if ("hours" in rawCandidate || "source" in rawCandidate || "range_found" in rawCandidate) {
+            parsed = rawCandidate;
+          }
+        } else {
+          rawText = String(rawCandidate ?? "").trim();
+        }
+
+        if (!parsed && rawText) {
+          try {
+            const cleaned = rawText.replace(/```json\s*/gi, "").replace(/```/g, "").trim();
+            parsed = JSON.parse(cleaned);
+          } catch {
+            const match = rawText.match(/\{[\s\S]*\}/);
+            if (match) {
+              try { parsed = JSON.parse(match[0]); } catch { parsed = null; }
+            }
           }
         }
 
