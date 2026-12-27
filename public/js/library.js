@@ -3,6 +3,8 @@ import { renderAchievementsTable } from './achievements.js';
 
 let activeDetailAppId = null;
 let activeDetailAchievements = [];
+let isBulkRefreshingEstimates = false;
+let cancelBulkRefreshRequested = false;
 
 function getSteamIdStorageKey() {
   return state.currentUser ? `steam_id_${state.currentUser.id}` : 'steam_id_guest';
@@ -51,7 +53,8 @@ export function getEffectiveEstimate(game, userId = state.currentUser?.id) {
   return estimateRemainingHours(game);
 }
 
-export async function refreshAiEstimateForGame(appId, gameName) {
+export async function refreshAiEstimateForGame(appId, gameName, options = {}) {
+  const silent = Boolean(options?.silent);
   if (!appId || !gameName) return null;
   const hours = await fetchAiEstimateForGame(appId, gameName, { force: true });
   if (hours) {
@@ -61,16 +64,135 @@ export async function refreshAiEstimateForGame(appId, gameName) {
       if (input) input.value = '';
     }
     renderGames();
-    const meta = state.aiEstimateMeta?.[Number(appId)];
-    const sourceInfo = meta?.rangeFound ? ` (${meta.rangeFound}, ${meta.source || 'AI'})` : '';
-    showToast(`AI odhad${sourceInfo}: ~${hours} h celkem`, 'success');
+    if (!silent) {
+      const meta = state.aiEstimateMeta?.[Number(appId)];
+      const sourceInfo = meta?.rangeFound ? ` (${meta.rangeFound}, ${meta.source || 'AI'})` : '';
+      showToast(`AI odhad${sourceInfo}: ~${hours} h celkem`, 'success');
+    }
     return hours;
   }
-  showToast(`AI odhad pro ${gameName} se nepodařilo získat.`, 'error');
+  if (!silent) {
+    showToast(`AI odhad pro ${gameName} se nepodařilo získat.`, 'error');
+  }
   return null;
 }
 
+function getCurrentCustomListGames() {
+  const isCustomList = state.activeFilter !== 'all' && state.activeFilter !== 'platinum';
+  if (!isCustomList) return [];
+  const allowedAppIds = new Set(
+    state.listItems
+      .filter(i => i.list_id === state.activeFilter)
+      .map(i => Number(i.app_id))
+  );
+  return state.userGames.filter(g => allowedAppIds.has(Number(g.app_id)));
+}
 
+function ensureListRefreshControls() {
+  const banner = document.getElementById('list-summary-banner');
+  if (!banner) return null;
+
+  let controls = document.getElementById('list-refresh-controls');
+  if (!controls) {
+    controls = document.createElement('div');
+    controls.id = 'list-refresh-controls';
+    controls.className = 'flex flex-col items-end gap-1.5 ml-auto';
+    controls.innerHTML = `
+      <button type="button" id="refresh-all-estimates-btn" onclick="refreshAllWishlistEstimates()"
+        class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap">
+        <span>↻</span>
+        <span id="refresh-all-estimates-label">Obnovit vše</span>
+      </button>
+      <span id="refresh-all-estimates-progress" class="text-[11px] text-slate-400 hidden"></span>
+    `;
+    banner.appendChild(controls);
+  }
+
+  return {
+    btn: document.getElementById('refresh-all-estimates-btn'),
+    label: document.getElementById('refresh-all-estimates-label'),
+    progress: document.getElementById('refresh-all-estimates-progress')
+  };
+}
+
+function syncListRefreshButton(current = 0, total = 0, gameName = '') {
+  const ui = ensureListRefreshControls();
+  if (!ui) return;
+
+  if (isBulkRefreshingEstimates) {
+    ui.btn.className = 'px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap';
+    ui.label.textContent = cancelBulkRefreshRequested ? 'Zastavuji...' : 'Zastavit';
+    ui.progress.classList.remove('hidden');
+    ui.progress.textContent = `Obnovuji ${current}/${total}${gameName ? `: ${gameName}` : ''}`;
+  } else {
+    ui.btn.className = 'px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap';
+    ui.label.textContent = 'Obnovit vše';
+    if (!total) {
+      ui.progress.classList.add('hidden');
+      ui.progress.textContent = '';
+    }
+  }
+}
+
+export async function refreshAllWishlistEstimates() {
+  if (isBulkRefreshingEstimates) {
+    cancelBulkRefreshRequested = true;
+    syncListRefreshButton();
+    return;
+  }
+
+  const games = getCurrentCustomListGames();
+  if (games.length === 0) {
+    showToast('V tomto seznamu nejsou žádné hry.', 'info');
+    return;
+  }
+
+  isBulkRefreshingEstimates = true;
+  cancelBulkRefreshRequested = false;
+
+  let updated = 0;
+  let failed = 0;
+  let processed = 0;
+
+  const ui = ensureListRefreshControls();
+  syncListRefreshButton(0, games.length, games[0].name);
+
+  try {
+    for (const game of games) {
+      if (cancelBulkRefreshRequested) break;
+      syncListRefreshButton(processed, games.length, game.name);
+
+      const hours = await refreshAiEstimateForGame(game.app_id, game.name, { silent: true });
+      processed += 1;
+
+      if (hours) {
+        updated += 1;
+      } else {
+        failed += 1;
+      }
+
+      syncListRefreshButton(processed, games.length, game.name);
+
+      if (!cancelBulkRefreshRequested && processed < games.length) {
+        await new Promise(resolve => setTimeout(resolve, 450));
+      }
+    }
+
+    const summaryText = cancelBulkRefreshRequested
+      ? `Přerušeno (${processed}/${games.length}): aktualizováno ${updated}, bez odhadu ${failed}`
+      : `Hotovo: aktualizováno ${updated}/${games.length}` + (failed > 0 ? `, bez odhadu ${failed}` : '');
+
+    if (ui?.progress) {
+      ui.progress.classList.remove('hidden');
+      ui.progress.textContent = summaryText;
+    }
+    showToast(summaryText, updated > 0 ? 'success' : 'info');
+  } finally {
+    isBulkRefreshingEstimates = false;
+    cancelBulkRefreshRequested = false;
+    syncListRefreshButton(processed, games.length, '');
+  }
+}
 
 function ensureDetailAiButton() {
   const customInput = document.getElementById('detail-custom-hours-input');
@@ -838,13 +960,13 @@ export function renderGames() {
           : `Celkem pro ${filtered.length} ${filtered.length === 1 ? 'hru' : filtered.length < 5 ? 'hry' : 'her'} v seznamu`;
 
       summaryBanner.classList.remove('hidden');
+      syncListRefreshButton();
 
       const missingAiGames = filtered.filter(g => {
-  if (g.is_platinum || getCustomPlatinumHours(g.app_id) !== null) return false;
-  const meta = state.aiEstimateMeta?.[Number(g.app_id)];
-  return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
-});
-
+        if (g.is_platinum || getCustomPlatinumHours(g.app_id) !== null) return false;
+        const meta = state.aiEstimateMeta?.[Number(g.app_id)];
+        return !state.aiEstimates?.[Number(g.app_id)] || meta?.version !== 'v3';
+      });
 
       if (missingAiGames.length > 0) {
         prefetchAiEstimates(missingAiGames, {
@@ -960,3 +1082,4 @@ window.refreshGameAchievements = refreshGameAchievements;
 window.filterDetailAchievements = filterDetailAchievements;
 window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
 window.refreshAiEstimateForGame = refreshAiEstimateForGame;
+window.refreshAllWishlistEstimates = refreshAllWishlistEstimates;

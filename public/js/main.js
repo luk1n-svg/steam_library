@@ -16,7 +16,9 @@ import {
   closeAssignModal,
   toggleGameInList,
   selectFilter,
-  renderGames
+  renderGames,
+  refreshAiEstimateForGame,
+  refreshAllWishlistEstimates
 } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
 import {
@@ -112,6 +114,8 @@ window.closeAssignModal = closeAssignModal;
 window.toggleGameInList = toggleGameInList;
 window.selectFilter = selectFilter;
 window.renderGames = renderGames;
+window.refreshAiEstimateForGame = refreshAiEstimateForGame;
+window.refreshAllWishlistEstimates = refreshAllWishlistEstimates;
 window.renderAchievementsTable = renderAchievementsTable;
 window.switchPage = switchPage;
 window.goHome = goHome;
