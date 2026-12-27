@@ -419,6 +419,15 @@ function syncDetailHeaderStats(game) {
   const total = Number(game.achievements_total || 0);
   const pct = total > 0 ? Math.round((unlocked / total) * 100) : (game.is_platinum ? 100 : 0);
   const lastDate = formatDateCs(game.last_achievement_at);
+  const remainingEl = document.getElementById('detail-remaining-hours');
+if (remainingEl) {
+  if (game.is_platinum) {
+    remainingEl.textContent = '0 h (Hotovo)';
+  } else {
+    const est = getEffectiveEstimate(game);
+    remainingEl.textContent = est?.status === 'ok' && est.label ? est.label : '—';
+  }
+}
 
   document.getElementById('detail-playtime').textContent = `${game.playtime_hours} hod.`;
   document.getElementById('detail-ach-count').textContent = total > 0 ? `${unlocked} / ${total}` : 'Bez ach.';
