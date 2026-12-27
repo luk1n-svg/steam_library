@@ -25,6 +25,7 @@ supabaseClient.auth.onAuthStateChange((event, session) => {
 export const state = {
   currentUser: null,
   userProfile: null,
+  steamId: '',
   authMode: 'login',
   userGames: [],
   customLists: [],

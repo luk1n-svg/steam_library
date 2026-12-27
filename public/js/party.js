@@ -1,6 +1,7 @@
-import { supabaseClient, state, escapeHtml, showToast, loadAiEstimates, prefetchAiEstimates } from './state.js';
+import { supabaseClient, state, escapeHtml, showToast, loadAiEstimates, fetchAiEstimateForGame, prefetchAiEstimates } from './state.js';
 import { getActiveSession } from './auth.js';
-import { getEffectiveEstimate, getCustomPlatinumHours } from './library.js';
+import { getEffectiveEstimate, getCustomPlatinumHours, renderGames } from './library.js';
+import { renderAchievementsTable } from './achievements.js';
 
 let userParties = [];
 let activePartyId = null;
@@ -8,7 +9,9 @@ let partyMembers = [];
 let sharedLists = [];
 let activeSharedListId = null;
 let sharedListGames = [];
-let partyMemberGames = []; // Hry všech členů party pro porovnání progresu
+let partyMemberGames = [];
+let isRecalculatingSharedAi = false;
+let refreshingMemberUserId = null;
 
 function sanitizeImageUrl(url, fallbackUrl) {
   const trimmed = (url || '').trim();
@@ -27,6 +30,31 @@ function sanitizeImageUrl(url, fallbackUrl) {
 function formatHoursEstimate(hours) {
   if (!Number.isFinite(hours) || hours <= 0) return '0 h';
   return `~${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h`;
+}
+
+function extractSteamIdFromProfile(profile) {
+  const candidates = [
+    profile?.steam_id,
+    profile?.steamid,
+    profile?.steam_url,
+    profile?.steam_profile_url
+  ];
+
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const str = String(raw).trim();
+    const id64Match = str.match(/\b(7656119\d{10})\b/);
+    if (id64Match) return id64Match[1];
+  }
+
+  if (profile?.id && state.currentUser?.id === profile.id) {
+    const fromState = state.steamId || state.currentUser?.user_metadata?.steam_id;
+    if (fromState) return String(fromState);
+    const fromStorage = localStorage.getItem(`steam_id_${profile.id}`);
+    if (fromStorage) return String(fromStorage);
+  }
+
+  return '';
 }
 
 async function ensureValidSession() {
@@ -123,7 +151,7 @@ async function loadActivePartyDetails() {
   const [membersRes, listsRes] = await Promise.all([
     supabaseClient
       .from('party_members')
-      .select('user_id, role, profiles ( id, username, avatar_url, banner_url, bio )')
+      .select('user_id, role, profiles ( * )')
       .eq('party_id', activePartyId),
     supabaseClient
       .from('shared_lists')
@@ -149,7 +177,7 @@ async function loadActivePartyDetails() {
   if (memberIds.length > 0) {
     const { data: gamesData } = await supabaseClient
       .from('user_games')
-      .select('user_id, app_id, name, playtime_hours, achievements_unlocked, achievements_total, is_platinum')
+      .select('user_id, app_id, name, playtime_hours, achievements_unlocked, achievements_total, last_achievement_at, is_platinum, rating, note')
       .in('user_id', memberIds);
     partyMemberGames = gamesData || [];
   } else {
@@ -190,20 +218,212 @@ function renderPartyMembers() {
   const container = document.getElementById('party-members-list');
   if (!container) return;
 
+  const listAppIds = sharedListGames.map(g => Number(g.app_id)).filter(Boolean);
+
   container.innerHTML = partyMembers.map(m => {
     const fallbackAvatar = `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent((m.username || 'HR').slice(0, 2).toUpperCase())}`;
     const avatar = sanitizeImageUrl(m.avatar_url, fallbackAvatar);
+    const steamId = extractSteamIdFromProfile(m);
+    const isRefreshing = refreshingMemberUserId === m.id;
+    const isMe = state.currentUser?.id === m.id;
+
     return `
-      <button type="button" onclick="openPublicProfileModal('${m.id}')" title="Zobrazit profil hráče ${escapeHtml(m.username)}"
-        class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-steam-bg hover:bg-steam-hover border border-steam-border transition cursor-pointer text-left">
-        <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover border border-sky-400/30 bg-steam-card" />
-        <div>
-          <div class="text-xs font-bold text-white">${escapeHtml(m.username)}</div>
-          <div class="text-[10px] text-slate-400">${m.role === 'owner' ? 'Zakladatel' : 'Člen party'} • Zobrazit profil</div>
-        </div>
-      </button>
+      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-steam-bg border border-steam-border">
+        <button type="button" onclick="openPublicProfileModal('${m.id}')" title="Zobrazit profil hráče ${escapeHtml(m.username)}"
+          class="flex items-center gap-2.5 min-w-0 cursor-pointer text-left hover:opacity-90">
+          <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover border border-sky-400/30 bg-steam-card shrink-0" />
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">
+              ${escapeHtml(m.username)} ${isMe ? '<span class="text-[10px] text-sky-400">(Ty)</span>' : ''}
+            </div>
+            <div class="text-[10px] text-slate-400 truncate">
+              ${m.role === 'owner' ? 'Zakladatel' : 'Člen party'}${steamId ? ' • Steam OK' : ' • Bez Steam ID'}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onclick="refreshMemberAchievements('${m.id}')"
+          ${!steamId || isRefreshing || listAppIds.length === 0 ? 'disabled' : ''}
+          title="${!steamId ? 'Hráč nemá v profilu uložené Steam ID' : (listAppIds.length === 0 ? 'V seznamu nejsou žádné hry' : 'Aktualizovat achievementy hráče pro hry v seznamu')}"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition shrink-0 ${
+            !steamId || listAppIds.length === 0
+              ? 'bg-steam-surface text-slate-500 border-steam-border cursor-not-allowed'
+              : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30 cursor-pointer'
+          }">
+          ${isRefreshing ? '↻ ...' : '↻ Ach.'}
+        </button>
+      </div>
     `;
   }).join('');
+}
+
+export async function refreshMemberAchievements(memberId) {
+  const session = await ensureValidSession();
+  if (!session) return;
+
+  const member = partyMembers.find(m => m.id === memberId);
+  if (!member) return;
+
+  const steamId = extractSteamIdFromProfile(member);
+  if (!steamId) {
+    showToast(`Hráč ${member.username} nemá v profilu uložené Steam ID.`, 'error');
+    return;
+  }
+
+  const appIds = [...new Set(sharedListGames.map(g => Number(g.app_id)).filter(Boolean))];
+  if (appIds.length === 0) {
+    showToast('V aktuálním sdíleném seznamu nejsou žádné hry.', 'info');
+    return;
+  }
+
+  refreshingMemberUserId = memberId;
+  renderPartyMembers();
+
+  try {
+    const batchSize = 25;
+    let updatedCount = 0;
+
+    for (let i = 0; i < appIds.length; i += batchSize) {
+      const batch = appIds.slice(i, i + batchSize);
+      const res = await fetch('/api/steam-achievements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ steamId, appIds: batch })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Chyba Steam API (${res.status})`);
+      }
+
+      const data = await res.json();
+      const results = Array.isArray(data.results) ? data.results : [];
+
+      for (const r of results) {
+        const appId = Number(r.app_id);
+        const existing = partyMemberGames.find(g => g.user_id === memberId && Number(g.app_id) === appId);
+        const listItem = sharedListGames.find(g => Number(g.app_id) === appId);
+
+        const total = Number(r.achievements_total ?? existing?.achievements_total ?? 0);
+        const unlocked = Number(r.achievements_unlocked ?? existing?.achievements_unlocked ?? 0);
+        const lastAch = r.last_achievement_at || existing?.last_achievement_at || null;
+        const isAutoPlatinum = total > 0 && unlocked === total;
+        const isPlatinum = Boolean(existing?.is_platinum || isAutoPlatinum);
+
+        const rowPayload = {
+          user_id: memberId,
+          app_id: appId,
+          name: existing?.name || listItem?.game_name || `App ${appId}`,
+          playtime_hours: Number(existing?.playtime_hours || 0),
+          achievements_unlocked: unlocked,
+          achievements_total: total,
+          last_achievement_at: lastAch,
+          is_platinum: isPlatinum,
+          rating: existing?.rating ?? null,
+          note: existing?.note ?? ''
+        };
+
+        const { error: upErr } = await supabaseClient
+          .from('user_games')
+          .upsert(rowPayload, { onConflict: 'user_id,app_id' });
+
+        if (!upErr) {
+          updatedCount++;
+          if (existing) {
+            existing.achievements_unlocked = unlocked;
+            existing.achievements_total = total;
+            existing.last_achievement_at = lastAch;
+            existing.is_platinum = isPlatinum;
+          } else {
+            partyMemberGames.push(rowPayload);
+          }
+
+          if (memberId === state.currentUser?.id) {
+            const mine = state.userGames.find(g => Number(g.app_id) === appId);
+            if (mine) {
+              mine.achievements_unlocked = unlocked;
+              mine.achievements_total = total;
+              mine.last_achievement_at = lastAch;
+              mine.is_platinum = isPlatinum;
+            }
+          }
+        }
+      }
+    }
+
+    if (memberId === state.currentUser?.id) {
+      renderGames();
+      renderAchievementsTable();
+    }
+
+    renderSharedListGames();
+    showToast(`Aktualizováno ${updatedCount} her u hráče ${member.username}.`, 'success');
+  } catch (err) {
+    showToast(`Nepodařilo se obnovit achievementy hráče ${member.username}: ${err.message}`, 'error');
+  } finally {
+    refreshingMemberUserId = null;
+    renderPartyMembers();
+  }
+}
+
+export async function refreshAllMembersInSharedList() {
+  const appIds = [...new Set(sharedListGames.map(g => Number(g.app_id)).filter(Boolean))];
+  if (appIds.length === 0) {
+    showToast('V seznamu nejsou žádné hry.', 'info');
+    return;
+  }
+
+  const membersWithSteam = partyMembers.filter(m => Boolean(extractSteamIdFromProfile(m)));
+  if (membersWithSteam.length === 0) {
+    showToast('Žádný člen party nemá v profilu uložené Steam ID.', 'error');
+    return;
+  }
+
+  for (const m of membersWithSteam) {
+    await refreshMemberAchievements(m.id);
+  }
+}
+
+export async function recalculateSharedListAiEstimates() {
+  if (isRecalculatingSharedAi) return;
+  if (sharedListGames.length === 0) {
+    showToast('V seznamu nejsou žádné hry k přepočtu.', 'info');
+    return;
+  }
+
+  isRecalculatingSharedAi = true;
+  renderSharedListGames();
+
+  let updated = 0;
+  let failed = 0;
+
+  try {
+    for (const item of sharedListGames) {
+      const appId = Number(item.app_id);
+      const name = item.game_name;
+      if (!appId || !name) continue;
+
+      const hours = await fetchAiEstimateForGame(appId, name, { force: true }).catch(() => null);
+      if (hours) {
+        updated++;
+      } else {
+        failed++;
+      }
+      renderSharedListGames();
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+
+    renderGames();
+    showToast(
+      `AI odhady přepočítány pro všechny hráče: ${updated}/${sharedListGames.length}` + (failed ? `, bez odhadu ${failed}` : ''),
+      updated > 0 ? 'success' : 'info'
+    );
+  } finally {
+    isRecalculatingSharedAi = false;
+    renderSharedListGames();
+  }
 }
 
 export async function handleSearchPlayers() {
@@ -442,6 +662,7 @@ async function loadSharedListGames() {
   }
 
   sharedListGames = data || [];
+  renderPartyMembers();
   renderSharedListGames();
 
   const missingAiGames = sharedListGames
@@ -521,6 +742,7 @@ export async function removeSharedGame(rowId) {
   }
 
   sharedListGames = sharedListGames.filter(g => g.id !== rowId);
+  renderPartyMembers();
   renderSharedListGames();
   showToast('Hra odebrána ze sdíleného seznamu.', 'info');
 }
@@ -571,6 +793,7 @@ function buildSharedListSummaryHtml() {
     });
 
     const isMe = member.id === currentUserId;
+    const steamId = extractSteamIdFromProfile(member);
 
     return `
       <div class="bg-steam-bg/90 border ${isMe ? 'border-sky-500/40' : 'border-steam-border'} rounded-xl p-3.5">
@@ -578,7 +801,16 @@ function buildSharedListSummaryHtml() {
           <div class="text-xs font-extrabold text-white truncate">
             ${escapeHtml(member.username)} ${isMe ? '<span class="text-[10px] text-sky-400 font-semibold">(Ty)</span>' : ''}
           </div>
-          <span class="text-[10px] text-slate-400 shrink-0">${ownedCount}/${sharedListGames.length} her • 🏆 ${platinumCount}</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-[10px] text-slate-400">${ownedCount}/${sharedListGames.length} her • 🏆 ${platinumCount}</span>
+            <button
+              type="button"
+              onclick="refreshMemberAchievements('${member.id}')"
+              ${!steamId || refreshingMemberUserId === member.id ? 'disabled' : ''}
+              class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-300 border border-sky-500/30 text-[10px] font-semibold cursor-pointer">
+              ${refreshingMemberUserId === member.id ? '↻ ...' : '↻ Ach.'}
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-3 gap-2 text-center">
@@ -606,10 +838,25 @@ function buildSharedListSummaryHtml() {
           <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sm">🎯</div>
           <div>
             <div class="text-xs font-bold text-white">Souhrn dokončení seznamu podle hráčů</div>
-            <div class="text-[11px] text-slate-400">Stejný odhad hodin do 100 % jako v seznamu „Chci platinovat“</div>
+            <div class="text-[11px] text-slate-400">Odhad hodin do 100 % se počítá zvlášť pro každého člena party</div>
           </div>
         </div>
-        <span class="text-[11px] text-slate-400 font-mono">${sharedListGames.length} her</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="refreshAllMembersInSharedList()"
+            ${refreshingMemberUserId ? 'disabled' : ''}
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover disabled:opacity-50 text-sky-300 border border-sky-500/30 transition cursor-pointer">
+            ↻ Obnovit ach. všech
+          </button>
+          <button
+            type="button"
+            onclick="recalculateSharedListAiEstimates()"
+            ${isRecalculatingSharedAi ? 'disabled' : ''}
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 transition cursor-pointer">
+            ${isRecalculatingSharedAi ? '↻ Přepočítávám AI...' : '↻ Přepočítat AI odhady'}
+          </button>
+        </div>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         ${cardsHtml}
@@ -728,6 +975,10 @@ function renderSharedListGames() {
 
   container.innerHTML = summaryHtml + cardsHtml;
 }
+
+window.refreshMemberAchievements = refreshMemberAchievements;
+window.refreshAllMembersInSharedList = refreshAllMembersInSharedList;
+window.recalculateSharedListAiEstimates = recalculateSharedListAiEstimates;
 
 export const loadPartiesAndWorkspace = loadPartiesData;
 export const handleInvitePlayer = addPlayerToParty;
