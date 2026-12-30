@@ -236,7 +236,15 @@
             <p id="current-view-subtitle" class="text-xs text-slate-400 mt-0.5">Kompletní přehled tvé naimportované knihovny</p>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              id="refresh-all-estimates-btn"
+              onclick="handleRefreshAllEstimates()"
+              class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer whitespace-nowrap">
+              ↻ Obnovit vše
+            </button>
+
             <div class="relative flex-1 sm:w-56">
               <input type="text" id="search-input" oninput="renderGames()" placeholder="Hledat hru..."
                 class="w-full pl-9 pr-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
@@ -278,14 +286,14 @@
               <div id="list-summary-missing" class="text-lg sm:text-xl font-extrabold text-amber-400">0</div>
             </div>
           </div>
+
           <div class="flex flex-col items-end gap-1.5">
             <button
               type="button"
               id="refresh-wishlist-btn"
               onclick="handleRefreshWishlistEstimates()"
-              class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer whitespace-nowrap"
-            >
-              ↻ Obnovit odhady
+              class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer whitespace-nowrap">
+              ↻ Obnovit vše
             </button>
             <div id="wishlist-refresh-status" class="text-[11px] text-slate-400"></div>
           </div>
@@ -449,7 +457,7 @@
     </div>
   </div>
 
-  <!-- MODAL: UŽIVATELSKÝ PROFIL (BANNER, AVATAR, STATISTIKY, NASTAVENÍ) -->
+  <!-- MODALY (beze změny) -->
   <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-auto">
       <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
@@ -457,7 +465,6 @@
         <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
         <button onclick="closeProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
       </div>
-
       <div class="px-6 pb-6 -mt-12 relative">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
           <div class="flex items-end gap-4">
@@ -468,17 +475,14 @@
               <p id="profile-email-display" class="text-xs text-slate-400">email@domena.cz</p>
             </div>
           </div>
-
           <button type="button" onclick="toggleProfileEdit()" id="profile-edit-toggle-btn"
             class="px-3.5 py-2 rounded-xl bg-steam-card hover:bg-steam-hover border border-steam-border text-xs font-semibold text-sky-400 transition cursor-pointer self-start sm:self-end">
             ✏️ Upravit profil
           </button>
         </div>
-
         <p id="profile-bio-display" class="text-xs sm:text-sm text-slate-300 bg-steam-bg/70 border border-steam-border/70 rounded-xl p-3.5 mb-5">
           Zatím žádné bio. Klikni na „Upravit profil“ a napiš něco o sobě!
         </p>
-
         <form id="profile-edit-form" onsubmit="handleSaveProfile(event)" class="hidden bg-steam-bg border border-sky-500/30 rounded-xl p-4 mb-5 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -492,25 +496,21 @@
                 class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
             </div>
           </div>
-
           <div>
             <label class="block text-[11px] font-medium text-slate-300 mb-1">URL banneru na pozadí</label>
             <input type="url" id="edit-profile-banner" placeholder="https://..."
               class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
           </div>
-
           <div>
             <label class="block text-[11px] font-medium text-slate-300 mb-1">O mně (Bio)</label>
             <textarea id="edit-profile-bio" rows="2" placeholder="Co nejraději hraješ, jaké platiny lovíš..."
               class="w-full px-3 py-2 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400"></textarea>
           </div>
-
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" onclick="toggleProfileEdit()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">Zrušit</button>
             <button type="submit" class="px-4 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-lg cursor-pointer">Uložit změny</button>
           </div>
         </form>
-
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
           <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
             <div class="text-[11px] text-slate-400">Her v knihovně</div>
@@ -529,7 +529,6 @@
             <div id="prof-stat-hours" class="text-lg font-extrabold text-emerald-400 mt-0.5">0 h</div>
           </div>
         </div>
-
         <div>
           <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">★ Moje nejlépe hodnocené hry &amp; poznámky</h4>
           <div id="profile-top-games" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
@@ -538,19 +537,16 @@
     </div>
   </div>
 
-  <!-- MODAL: HODNOCENÍ A POZNÁMKA KE HŘE -->
   <div id="note-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-3">
         <h3 id="note-modal-title" class="text-base font-bold text-white truncate pr-4">Hodnocení a poznámka</h3>
         <button onclick="closeNoteModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
-
       <form onsubmit="handleSaveGameNote(event)" class="space-y-4">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Tvoje hodnocení (1–10 ★)</label>
-          <select id="game-rating-input"
-            class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white focus:outline-none focus:border-sky-400">
+          <select id="game-rating-input" class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white focus:outline-none focus:border-sky-400">
             <option value="">Bez hodnocení</option>
             <option value="10">10 / 10 – Mistrovské dílo</option>
             <option value="9">9 / 10 – Skvělá hra</option>
@@ -564,13 +560,11 @@
             <option value="1">1 / 10 – Odpad</option>
           </select>
         </div>
-
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Osobní poznámka (postup k platině, dojmy...)</label>
           <textarea id="game-note-input" rows="3" placeholder="Např. Chybí dohrát na nejtěžší obtížnost..."
             class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400"></textarea>
         </div>
-
         <div class="flex justify-end gap-2 pt-1">
           <button type="button" onclick="closeNoteModal()" class="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">Zrušit</button>
           <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Uložit</button>
@@ -579,21 +573,18 @@
     </div>
   </div>
 
-  <!-- MODAL: VYTVOŘIT NOVÝ SEZNAM -->
   <div id="new-list-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold text-white">Vytvořit nový seznam</h3>
         <button onclick="closeNewListModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
-
       <form onsubmit="handleCreateList(event)" class="space-y-4">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Název seznamu</label>
           <input type="text" id="new-list-name" required placeholder="Např. Hry na víkend, Soulslike výzvy..."
             class="w-full px-3.5 py-2.5 bg-steam-bg border border-steam-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
         </div>
-
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Barva štítku</label>
           <div class="flex gap-2.5" id="color-picker">
@@ -604,7 +595,6 @@
             <button type="button" onclick="selectListColor('#f43f5e', this)" class="color-btn w-7 h-7 rounded-full bg-[#f43f5e] cursor-pointer"></button>
           </div>
         </div>
-
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick="closeNewListModal()" class="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">Zrušit</button>
           <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Vytvořit seznam</button>
@@ -613,7 +603,6 @@
     </div>
   </div>
 
-  <!-- MODAL: PŘIŘADIT HRU DO SEZNAMŮ -->
   <div id="assign-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-2">
@@ -621,16 +610,13 @@
         <button onclick="closeAssignModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
       <p class="text-xs text-slate-400 mb-4">Vyber, ve kterých seznamech se má hra zobrazovat:</p>
-
       <div id="assign-lists-container" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
-
       <div class="flex justify-end pt-4 mt-4 border-t border-steam-border">
         <button onclick="closeAssignModal()" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Hotovo</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: VEŘEJNÝ PROFIL HRÁČE -->
   <div id="public-profile-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-auto">
       <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
@@ -638,19 +624,15 @@
         <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
         <button onclick="closePublicProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
       </div>
-
       <div class="px-6 pb-6 -mt-12 relative">
         <div class="flex items-end gap-4 mb-4">
-          <img id="pub-prof-avatar" src="" alt="Avatar"
-            class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-steam-surface bg-steam-bg shadow-xl" />
+          <img id="pub-prof-avatar" src="" alt="Avatar" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-steam-surface bg-steam-bg shadow-xl" />
           <div class="pb-1">
             <h3 id="pub-prof-username" class="text-xl font-extrabold text-white">Hráč</h3>
             <p class="text-xs text-sky-400">Veřejný profil TrophyChasers</p>
           </div>
         </div>
-
         <p id="pub-prof-bio" class="text-xs sm:text-sm text-slate-300 bg-steam-bg/70 border border-steam-border/70 rounded-xl p-3.5 mb-5"></p>
-
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
           <div class="bg-steam-bg border border-steam-border rounded-xl p-3">
             <div class="text-[11px] text-slate-400">Her v knihovně</div>
@@ -669,7 +651,6 @@
             <div id="pub-stat-hours" class="text-lg font-extrabold text-emerald-400 mt-0.5">0 h</div>
           </div>
         </div>
-
         <div>
           <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">★ Vybrané hry &amp; platiny hráče</h4>
           <div id="pub-prof-games" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
@@ -678,7 +659,6 @@
     </div>
   </div>
 
-  <!-- MODAL: PODROBNOSTI HRY & ACHIEVEMENTY -->
   <div id="game-detail-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto" onclick="closeGameDetailModal()">
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl my-auto" onclick="event.stopPropagation()">
       <div class="relative h-40 sm:h-52 bg-steam-bg shrink-0 overflow-hidden">
@@ -691,21 +671,12 @@
             <span id="detail-appid" class="text-xs font-mono text-slate-300">AppID: 0</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="detail-platinum-btn" onclick="togglePlatinum(activeDetailAppId)" class="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer">
-              🏆 Platina
-            </button>
-            <button id="detail-refresh-ach-btn" onclick="refreshGameAchievements()"
-              class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer">
-              ↻ Obnovit achievementy
-            </button>
-            <a id="detail-steam-link" href="#" target="_blank" rel="noopener"
-              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover border border-steam-border text-slate-200 transition">
-              Steam ↗
-            </a>
+            <button id="detail-platinum-btn" onclick="togglePlatinum(activeDetailAppId)" class="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer">🏆 Platina</button>
+            <button id="detail-refresh-ach-btn" onclick="refreshGameAchievements()" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition cursor-pointer">↻ Obnovit achievementy</button>
+            <a id="detail-steam-link" href="#" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover border border-steam-border text-slate-200 transition">Steam ↗</a>
           </div>
         </div>
       </div>
-
       <div class="p-5 overflow-y-auto space-y-5 flex-1">
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div class="bg-steam-bg border border-steam-border rounded-xl p-3.5">
@@ -731,7 +702,6 @@
             <div id="detail-last-ach" class="text-[11px] text-slate-500 mt-1"></div>
           </div>
         </div>
-
         <div class="bg-steam-bg/80 border border-steam-border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div class="text-xs font-semibold text-white">Vlastní odhad času na 100 % (celkem hodin)</div>
@@ -740,17 +710,12 @@
           <div class="flex items-center gap-2">
             <input type="number" id="detail-custom-hours-input" min="1" max="5000" step="1" placeholder="např. 140"
               class="w-28 px-3 py-1.5 bg-steam-surface border border-steam-border rounded-lg text-xs text-white focus:outline-none focus:border-sky-400" />
-            <button type="button" onclick="handleSaveDetailCustomHours()"
-              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer">
-              Uložit čas
-            </button>
+            <button type="button" onclick="handleSaveDetailCustomHours()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer">Uložit čas</button>
           </div>
         </div>
-
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="flex items-center gap-2">
-            <select id="detail-ach-filter" onchange="filterDetailAchievements()"
-              class="px-3 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+            <select id="detail-ach-filter" onchange="filterDetailAchievements()" class="px-3 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-slate-200 focus:outline-none focus:border-sky-400">
               <option value="all">Všechny achievementy</option>
               <option value="unlocked">Pouze splněné</option>
               <option value="locked">Pouze nesplněné</option>
@@ -759,7 +724,6 @@
           <input type="text" id="detail-ach-search" oninput="filterDetailAchievements()" placeholder="Hledat achievement..."
             class="w-full sm:w-64 px-3.5 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
         </div>
-
         <div id="detail-achievements-list" class="space-y-3">
           <div class="p-6 text-center text-xs text-slate-400">Načítám seznam achievementů...</div>
         </div>
@@ -776,24 +740,16 @@
           Přehled žánrů, podíl času a snímky období. Poznámka: Steam Web API neposkytuje oficiální měsíční telemetrii ze stránky s.team/y26, proto se časové filtry opírají o data posledních achievementů a uložené snímky.
         </p>
       </div>
-
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
           <button type="button" data-period="2026" onclick="setReplayPeriod('2026')" class="replay-period-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 border border-sky-400 cursor-pointer">2026</button>
           <button type="button" data-period="2025" onclick="setReplayPeriod('2025')" class="replay-period-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-bg text-slate-300 border border-steam-border cursor-pointer">2025</button>
           <button type="button" data-period="all" onclick="setReplayPeriod('all')" class="replay-period-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-bg text-slate-300 border border-steam-border cursor-pointer">Vše</button>
         </div>
-        <button type="button" id="replay-sync-genres-btn" onclick="syncReplayGenres()"
-          class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover border border-steam-border text-sky-400 cursor-pointer">
-          ↻ Synchronizovat žánry
-        </button>
-        <button type="button" onclick="saveReplaySnapshot()"
-          class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer">
-          Uložit snímek
-        </button>
+        <button type="button" id="replay-sync-genres-btn" onclick="syncReplayGenres()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover border border-steam-border text-sky-400 cursor-pointer">↻ Synchronizovat žánry</button>
+        <button type="button" onclick="saveReplaySnapshot()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer">Uložit snímek</button>
       </div>
     </div>
-
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
       <div class="bg-steam-surface border border-steam-border rounded-2xl p-4">
         <div class="text-xs text-slate-400">Hry v období</div>
@@ -812,7 +768,6 @@
         <div id="replay-kpi-plat" class="text-2xl font-extrabold text-amber-400 mt-1">0</div>
       </div>
     </div>
-
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div class="bg-steam-surface border border-steam-border rounded-2xl p-5">
         <div class="flex items-center justify-between mb-3">
@@ -824,13 +779,11 @@
         </div>
         <div id="replay-radar-container"></div>
       </div>
-
       <div class="bg-steam-surface border border-steam-border rounded-2xl p-5 space-y-5">
         <div>
           <h3 class="text-sm font-bold text-white mb-3">Top hry a podíl času</h3>
           <div id="replay-top-games" class="space-y-3"></div>
         </div>
-
         <div class="pt-4 border-t border-steam-border">
           <h3 class="text-sm font-bold text-white mb-2.5">Uložené snímky období</h3>
           <div id="replay-snapshots-list" class="space-y-2"></div>

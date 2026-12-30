@@ -1,8 +1,6 @@
 import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
 import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
-  loadUserData,
-  handleSteamImport,
   togglePlatinum,
   openNoteModal,
   closeNoteModal,
@@ -17,8 +15,8 @@ import {
   toggleGameInList,
   selectFilter,
   renderGames,
-  refreshAiEstimateForGame,
-  refreshAllWishlistEstimates
+  handleRefreshAllEstimates,
+  handleRefreshWishlistEstimates
 } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
 import {
@@ -99,7 +97,6 @@ window.handleSaveProfile = handleSaveProfile;
 window.openPublicProfileModal = openPublicProfileModal;
 window.closePublicProfileModal = closePublicProfileModal;
 
-window.handleSteamImport = handleSteamImport;
 window.togglePlatinum = togglePlatinum;
 window.openNoteModal = openNoteModal;
 window.closeNoteModal = closeNoteModal;
@@ -114,8 +111,8 @@ window.closeAssignModal = closeAssignModal;
 window.toggleGameInList = toggleGameInList;
 window.selectFilter = selectFilter;
 window.renderGames = renderGames;
-window.refreshAiEstimateForGame = refreshAiEstimateForGame;
-window.refreshAllWishlistEstimates = refreshAllWishlistEstimates;
+window.handleRefreshAllEstimates = handleRefreshAllEstimates;
+window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
 window.renderAchievementsTable = renderAchievementsTable;
 window.switchPage = switchPage;
 window.goHome = goHome;
@@ -139,6 +136,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   await initAuth();
   const appScreen = document.getElementById('app-screen');
   if (appScreen && !appScreen.classList.contains('hidden')) {
-    await loadUserData();
+    if (typeof window.loadUserData === 'function') {
+      await window.loadUserData();
+    }
   }
 });

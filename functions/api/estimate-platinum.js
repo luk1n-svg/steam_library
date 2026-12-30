@@ -38,7 +38,9 @@ export async function onRequestPost(context) {
     }
 
     const model = env?.GEMINI_MODEL || 'gemini-2.5-flash';
-    const endpoint = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint =
+      `https://generativelanguage.googleapis.com/v1beta/models/` +
+      `${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const prompt = [
       `Find the realistic total hours needed to get 100% achievements / completionist (platinum) for the Steam game "${gameName}"${appId ? ` (Steam AppID: ${appId})` : ''}.`,
@@ -88,7 +90,6 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Prázdná odpověď z Gemini', source: 'fallback' }, 502);
     }
 
-    // Vyčistíme případné markdown bloky a vyřízneme JSON objekt
     const cleaned = rawText
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/i, '')
@@ -112,7 +113,6 @@ export async function onRequestPost(context) {
       );
     }
 
-    // Extrakce URL zdrojů z Gemini groundingu
     const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
     const groundingSources = [
       ...new Set(
@@ -138,7 +138,7 @@ export async function onRequestPost(context) {
       );
     }
 
-    const hours = Math.round(rawHours * 2) / 2; // zaokrouhlení na 0.5 h
+    const hours = Math.round(rawHours * 2) / 2;
     const source = String(parsed?.source || '').trim() || 'Gemini Search';
     const rangeFound = String(parsed?.range_found || '').trim() || `~${hours} h`;
     const note = String(parsed?.note || '').trim().slice(0, 160);
