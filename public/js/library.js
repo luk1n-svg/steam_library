@@ -377,6 +377,14 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
   const statusEl = statusElId ? document.getElementById(statusElId) : null;
   const buttons = btnIds.map(id => document.getElementById(id)).filter(Boolean);
 
+  const progressWrap = document.getElementById('bulk-estimate-progress');
+  const progressLabel = document.getElementById('bulk-estimate-label');
+  const progressCount = document.getElementById('bulk-estimate-count');
+  const progressBar = document.getElementById('bulk-estimate-bar');
+  const progressRemaining = document.getElementById('bulk-estimate-remaining');
+
+  if (progressWrap) progressWrap.classList.remove('hidden');
+
   buttons.forEach(btn => {
     btn.disabled = true;
     btn.dataset.origText = btn.textContent;
@@ -385,12 +393,34 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
 
   let updated = 0;
   let failed = 0;
+  const total = targets.length;
+
+  const updateProgressUI = (done, currentName = '') => {
+    const pct = Math.round((done / total) * 100);
+    const remaining = Math.max(0, total - done);
+
+    if (progressBar) progressBar.style.width = `${pct}%`;
+    if (progressCount) progressCount.textContent = `${done} / ${total} (${pct} %)`;
+    if (progressLabel) {
+      progressLabel.textContent = currentName
+        ? `Přepočítávám: ${currentName}`
+        : `Hotovo: aktualizováno ${updated}` + (failed ? `, bez odhadu ${failed}` : '');
+    }
+    if (progressRemaining) {
+      progressRemaining.textContent = remaining > 0
+        ? `Zbývá: ${remaining} ${remaining === 1 ? 'hra' : (remaining >= 2 && remaining <= 4 ? 'hry' : 'her')}`
+        : 'Všechny hry v tomto výběru byly zpracovány.';
+    }
+  };
 
   try {
-    for (let i = 0; i < targets.length; i++) {
+    updateProgressUI(0, targets[0]?.name || '');
+
+    for (let i = 0; i < total; i++) {
       const game = targets[i];
+      updateProgressUI(i, game.name);
       if (statusEl) {
-        statusEl.textContent = `Přepočítávám ${i + 1}/${targets.length}: ${game.name}`;
+        statusEl.textContent = `Přepočítávám ${i + 1}/${total}: ${game.name}`;
       }
 
       const hours = await fetchAiEstimateForGame(game.app_id, game.name, { force: true }).catch(() => null);
@@ -400,16 +430,17 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
         failed++;
       }
 
+      updateProgressUI(i + 1, targets[i + 1]?.name || '');
       renderGames();
       await new Promise(resolve => setTimeout(resolve, 350));
     }
 
     if (statusEl) {
-      statusEl.textContent = `Hotovo: ${updated}/${targets.length}` + (failed ? `, bez odhadu ${failed}` : '');
+      statusEl.textContent = `Hotovo: ${updated}/${total}` + (failed ? `, bez odhadu ${failed}` : '');
     }
 
     showToast(
-      `${labelDone}: ${updated}/${targets.length}` + (failed ? `, bez odhadu ${failed}` : ''),
+      `${labelDone}: ${updated}/${total}` + (failed ? `, bez odhadu ${failed}` : ''),
       updated > 0 ? 'success' : 'info'
     );
   } finally {
@@ -418,8 +449,12 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
       btn.disabled = false;
       if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
     });
+    if (progressWrap) {
+      setTimeout(() => progressWrap.classList.add('hidden'), 3500);
+    }
   }
 }
+
 
 export async function handleRefreshAllEstimates() {
   await runBulkEstimateRefresh(state.userGames, {

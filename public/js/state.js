@@ -356,3 +356,5 @@ export function estimateRemainingHours(game) {
 
   return { status: 'low_data', label: 'Bez odhadu', hours: Infinity, source: 'none' };
 }
+
+window.handleImgError = handleImgError;

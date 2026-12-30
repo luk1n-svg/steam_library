@@ -263,6 +263,21 @@
           </div>
         </div>
 
+<!-- PROGRESS BAR PRO HROMADNÝ PŘEPOČET AI ODHADŮ -->
+<div id="bulk-estimate-progress" class="hidden mb-6 bg-steam-surface border border-sky-500/35 rounded-2xl p-4 shadow-lg">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="inline-block w-3.5 h-3.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
+      <span id="bulk-estimate-label" class="text-xs font-semibold text-white truncate">Připravuji přepočet...</span>
+    </div>
+    <span id="bulk-estimate-count" class="text-xs font-mono text-sky-400 shrink-0">0 / 0 (0 %)</span>
+  </div>
+  <div class="w-full h-2.5 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
+    <div id="bulk-estimate-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
+  </div>
+  <div id="bulk-estimate-remaining" class="text-[11px] text-slate-400 mt-1.5">Zbývá: 0 her</div>
+</div>
+
         <!-- SOUHRN PRO VLASTNÍ SEZNAMY (např. Chci vyplatinovat) -->
         <div id="list-summary-banner" class="hidden mb-6 bg-gradient-to-r from-steam-surface to-sky-950/30 border border-sky-500/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg">
           <div class="flex items-center gap-3">
