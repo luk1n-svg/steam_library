@@ -1,3 +1,32 @@
+const STEAM_TIMEOUT_MS = 8000;
+const TAVILY_TIMEOUT_MS = 12000;
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = STEAM_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = STEAM_TIMEOUT_MS) {
+  const res = await fetchWithTimeout(url, {}, timeoutMs);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+function extractSteamId64(profile) {
+  const candidates = [profile?.steam_id, profile?.steamid, profile?.steam_url, profile?.steam_profile_url];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const match = String(raw).match(/\b(7656119\d{10})\b/);
+    if (match) return match[1];
+  }
+  return "";
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -5,7 +34,7 @@ export default {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Content-Type": "application/json",
     };
 
@@ -15,8 +44,8 @@ export default {
 
     if (url.pathname === "/api/steam-library" && request.method === "POST") {
       try {
-        const body = await request.json();
-        const profileInput = (body.profileUrl || "").trim();
+        const body = await request.json().catch(() => ({}));
+        const profileInput = String(body?.profileUrl || "").trim();
         if (!profileInput) {
           return new Response(JSON.stringify({ error: "Zadej prosím odkaz na Steam profil." }), { status: 400, headers: corsHeaders });
         }
@@ -39,14 +68,16 @@ export default {
         }
 
         if (!steamId64 && vanityName) {
-          const res = await fetch(`https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/?key=${apiKey}&vanityurl=${encodeURIComponent(vanityName)}`);
-          const data = await res.json();
-          if (data?.response?.success === 1) steamId64 = data.response.steamid;
+          const data = await fetchJsonWithTimeout(
+            `https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/?key=${encodeURIComponent(apiKey)}&vanityurl=${encodeURIComponent(vanityName)}`
+          );
+          if (data?.response?.success === 1) steamId64 = String(data.response.steamid);
           else return new Response(JSON.stringify({ error: `Profil "${vanityName}" nebyl nalezen.` }), { status: 404, headers: corsHeaders });
         }
 
-        const gamesRes = await fetch(`https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${apiKey}&steamid=${steamId64}&include_appinfo=1&include_played_free_games=1&format=json`);
-        const gamesData = await gamesRes.json();
+        const gamesData = await fetchJsonWithTimeout(
+          `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${encodeURIComponent(apiKey)}&steamid=${encodeURIComponent(steamId64)}&include_appinfo=1&include_played_free_games=1&format=json`
+        );
         const rawGames = gamesData?.response?.games;
 
         if (!rawGames || rawGames.length === 0) {
@@ -69,15 +100,15 @@ export default {
 
     if (url.pathname === "/api/steam-achievements" && request.method === "POST") {
       try {
-        const body = await request.json();
-        const steamId = String(body.steamId || "").trim();
-        const appIds = Array.isArray(body.appIds)
-          ? [...new Set(body.appIds.map(Number).filter(id => Number.isFinite(id) && id > 0))].slice(0, 40)
+        const body = await request.json().catch(() => ({}));
+        const steamId = String(body?.steamId || "").trim();
+        const appIds = Array.isArray(body?.appIds)
+          ? [...new Set(body.appIds.map(Number).filter(id => Number.isInteger(id) && id > 0))].slice(0, 40)
           : [];
-        const includeDetails = body.includeDetails === true || (body.includeDetails !== false && appIds.length === 1);
+        const includeDetails = body?.includeDetails === true || (body?.includeDetails !== false && appIds.length === 1);
         const apiKey = env.STEAM_API_KEY;
 
-        if (!steamId || !apiKey || appIds.length === 0) {
+        if (!/^\d{17}$/.test(steamId) || !apiKey || appIds.length === 0) {
           return new Response(JSON.stringify({ results: [] }), { status: 200, headers: corsHeaders });
         }
 
@@ -89,11 +120,11 @@ export default {
           const batchResults = await Promise.all(
             batch.map(async appId => {
               try {
-                const playerPromise = fetch(
-                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}&l=czech`
+                const playerPromise = fetchWithTimeout(
+                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${encodeURIComponent(apiKey)}&steamid=${encodeURIComponent(steamId)}&l=czech`
                 );
                 const schemaPromise = includeDetails
-                  ? fetch(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${apiKey}&l=czech`)
+                  ? fetchWithTimeout(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${encodeURIComponent(apiKey)}&l=czech`)
                   : Promise.resolve(null);
 
                 const [achRes, schemaRes] = await Promise.all([playerPromise, schemaPromise]);
@@ -197,21 +228,21 @@ export default {
 
     if (url.pathname === "/api/steam-game-achievements" && request.method === "POST") {
       try {
-        const body = await request.json();
-        const steamId = String(body.steamId || "").trim();
-        const appId = Number(body.appId);
+        const body = await request.json().catch(() => ({}));
+        const steamId = String(body?.steamId || "").trim();
+        const appId = Number(body?.appId);
         const apiKey = env.STEAM_API_KEY;
 
-        if (!steamId || !Number.isFinite(appId) || appId <= 0) {
-          return new Response(JSON.stringify({ error: "Chybí steamId nebo appId." }), { status: 400, headers: corsHeaders });
+        if (!/^\d{17}$/.test(steamId) || !Number.isInteger(appId) || appId <= 0) {
+          return new Response(JSON.stringify({ error: "Chybí platné steamId nebo appId." }), { status: 400, headers: corsHeaders });
         }
         if (!apiKey) {
           return new Response(JSON.stringify({ error: "Chybí STEAM_API_KEY v nastavení Cloudflare." }), { status: 500, headers: corsHeaders });
         }
 
         const [playerRes, schemaRes] = await Promise.all([
-          fetch(`https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}&l=czech`),
-          fetch(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${apiKey}&l=czech`)
+          fetchWithTimeout(`https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${encodeURIComponent(apiKey)}&steamid=${encodeURIComponent(steamId)}&l=czech`),
+          fetchWithTimeout(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${encodeURIComponent(apiKey)}&l=czech`)
         ]);
 
         const playerJson = playerRes.ok ? await playerRes.json() : null;
@@ -274,16 +305,16 @@ export default {
 
     if (url.pathname === "/api/steam-genres" && request.method === "POST") {
       try {
-        const body = await request.json();
-        const appIds = Array.isArray(body.appIds) ? body.appIds.slice(0, 20) : [];
+        const body = await request.json().catch(() => ({}));
+        const appIds = Array.isArray(body?.appIds) ? body.appIds.slice(0, 20) : [];
         const results = [];
 
         for (const rawId of appIds) {
           const appId = Number(rawId);
-          if (!Number.isFinite(appId) || appId <= 0) continue;
+          if (!Number.isInteger(appId) || appId <= 0) continue;
 
           try {
-            const res = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=english`);
+            const res = await fetchWithTimeout(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=english`);
             if (!res.ok) {
               results.push({ app_id: appId, genres: [] });
               continue;
@@ -307,7 +338,7 @@ export default {
 
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
-        const body = await request.json();
+        const body = await request.json().catch(() => ({}));
         const gameName = String(body?.gameName || "").trim();
         const customQuery = String(body?.query || "").trim();
         if (!gameName) {
@@ -333,17 +364,21 @@ export default {
           customQuery ||
           `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
-        const tavilyRes = await fetch("https://api.tavily.com/search", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            api_key: tavilyKey,
-            query: searchQuery,
-            search_depth: "basic",
-            max_results: 3,
-            include_answer: false
-          }),
-        });
+        const tavilyRes = await fetchWithTimeout(
+          "https://api.tavily.com/search",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              api_key: tavilyKey,
+              query: searchQuery,
+              search_depth: "basic",
+              max_results: 3,
+              include_answer: false
+            }),
+          },
+          TAVILY_TIMEOUT_MS
+        );
 
         if (!tavilyRes.ok) {
           const errText = await tavilyRes.text();
@@ -474,6 +509,187 @@ export default {
         );
       } catch (err) {
         return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: corsHeaders });
+      }
+    }
+
+    if (url.pathname === "/api/sync-friend-library" && request.method === "POST") {
+      try {
+        const authHeader = request.headers.get("Authorization") || "";
+        const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+        if (!token) {
+          return new Response(JSON.stringify({ error: "Chybí autorizační token." }), { status: 401, headers: corsHeaders });
+        }
+
+        const supabaseUrl = env?.SUPABASE_URL;
+        const serviceKey = env?.SUPABASE_SERVICE_ROLE_KEY;
+        const steamKey = env?.STEAM_API_KEY;
+
+        if (!supabaseUrl || !serviceKey || !steamKey) {
+          return new Response(
+            JSON.stringify({ error: "Chybí SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY nebo STEAM_API_KEY." }),
+            { status: 500, headers: corsHeaders }
+          );
+        }
+
+        const sbHeaders = {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json"
+        };
+
+        const userRes = await fetchWithTimeout(`${supabaseUrl}/auth/v1/user`, {
+          headers: { apikey: serviceKey, Authorization: `Bearer ${token}` }
+        });
+        if (!userRes.ok) {
+          return new Response(JSON.stringify({ error: "Neplatná session." }), { status: 401, headers: corsHeaders });
+        }
+        const caller = await userRes.json();
+        const callerId = caller?.id;
+
+        const body = await request.json().catch(() => ({}));
+        const targetUserId = String(body?.targetUserId || "").trim();
+        const requestedAppIds = Array.isArray(body?.appIds)
+          ? [...new Set(body.appIds.map(Number).filter(id => Number.isInteger(id) && id > 0))]
+          : [];
+
+        if (!targetUserId) {
+          return new Response(JSON.stringify({ error: "Chybí targetUserId." }), { status: 400, headers: corsHeaders });
+        }
+
+        if (targetUserId !== callerId) {
+          const [myPartiesRes, theirPartiesRes] = await Promise.all([
+            fetchWithTimeout(`${supabaseUrl}/rest/v1/party_members?user_id=eq.${encodeURIComponent(callerId)}&select=party_id`, { headers: sbHeaders }),
+            fetchWithTimeout(`${supabaseUrl}/rest/v1/party_members?user_id=eq.${encodeURIComponent(targetUserId)}&select=party_id`, { headers: sbHeaders })
+          ]);
+          if (!myPartiesRes.ok || !theirPartiesRes.ok) {
+            return new Response(JSON.stringify({ error: "Nepodařilo se ověřit členství v partě." }), { status: 502, headers: corsHeaders });
+          }
+          const myPartiesData = await myPartiesRes.json().catch(() => null);
+          const theirPartiesData = await theirPartiesRes.json().catch(() => null);
+          if (!Array.isArray(myPartiesData) || !Array.isArray(theirPartiesData)) {
+            return new Response(JSON.stringify({ error: "Neplatná odpověď při ověření party." }), { status: 502, headers: corsHeaders });
+          }
+          const myParties = new Set(myPartiesData.map(r => r.party_id));
+          const sharesParty = theirPartiesData.some(r => myParties.has(r.party_id));
+          if (!sharesParty) {
+            return new Response(JSON.stringify({ error: "Nejste ve stejné partě." }), { status: 403, headers: corsHeaders });
+          }
+        }
+
+        const profRes = await fetchWithTimeout(
+          `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(targetUserId)}&select=*&limit=1`,
+          { headers: sbHeaders }
+        );
+        if (!profRes.ok) {
+          return new Response(JSON.stringify({ error: "Nepodařilo se načíst profil hráče." }), { status: 502, headers: corsHeaders });
+        }
+        const profiles = await profRes.json().catch(() => null);
+        const profile = Array.isArray(profiles) ? profiles[0] : null;
+        const steamId64 = extractSteamId64(profile);
+
+        if (!steamId64) {
+          return new Response(JSON.stringify({ error: "Hráč nemá uložené SteamID64." }), { status: 400, headers: corsHeaders });
+        }
+
+        const existingMap = new Map();
+        const pageSize = 1000;
+        for (let from = 0; ; from += pageSize) {
+          const exRes = await fetchWithTimeout(
+            `${supabaseUrl}/rest/v1/user_games?user_id=eq.${encodeURIComponent(targetUserId)}&select=app_id,achievements_unlocked,achievements_total,last_achievement_at`,
+            { headers: { ...sbHeaders, Range: `${from}-${from + pageSize - 1}` } }
+          );
+          if (!exRes.ok) break;
+          const exRows = await exRes.json().catch(() => []);
+          if (!Array.isArray(exRows) || exRows.length === 0) break;
+          for (const row of exRows) existingMap.set(Number(row.app_id), row);
+          if (exRows.length < pageSize) break;
+        }
+
+        const gamesData = await fetchJsonWithTimeout(
+          `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${encodeURIComponent(steamKey)}&steamid=${encodeURIComponent(steamId64)}&include_appinfo=1&include_played_free_games=1&format=json`
+        );
+        const rawGames = Array.isArray(gamesData?.response?.games) ? gamesData.response.games : [];
+
+        if (rawGames.length === 0) {
+          return new Response(JSON.stringify({ error: "Knihovna hráče je prázdná nebo soukromá." }), { status: 403, headers: corsHeaders });
+        }
+
+        const formattedGames = rawGames
+          .map(g => {
+            const appId = Number(g.appid);
+            const existing = existingMap.get(appId);
+            return {
+              user_id: targetUserId,
+              app_id: appId,
+              name: g.name || `App ${g.appid}`,
+              playtime_hours: Math.round((Number(g.playtime_forever || 0) / 60) * 10) / 10,
+              achievements_unlocked: Number(existing?.achievements_unlocked || 0),
+              achievements_total: Number(existing?.achievements_total || 0),
+              last_achievement_at: existing?.last_achievement_at || null
+            };
+          })
+          .sort((a, b) => b.playtime_hours - a.playtime_hours);
+
+        const targetApps = requestedAppIds.length > 0
+          ? formattedGames.filter(g => requestedAppIds.includes(g.app_id))
+          : formattedGames.filter(g => g.playtime_hours > 0).slice(0, 35);
+
+        let achievementsUpdated = 0;
+        for (let i = 0; i < targetApps.length; i += 10) {
+          const batch = targetApps.slice(i, i + 10);
+          await Promise.all(
+            batch.map(async game => {
+              try {
+                const achData = await fetchJsonWithTimeout(
+                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${game.app_id}&key=${encodeURIComponent(steamKey)}&steamid=${encodeURIComponent(steamId64)}`,
+                  5000
+                );
+                const achievements = achData?.playerstats?.achievements;
+                if (Array.isArray(achievements) && achievements.length > 0) {
+                  let unlocked = 0;
+                  let maxTs = 0;
+                  for (const ach of achievements) {
+                    if (Number(ach?.achieved) === 1 || ach?.achieved === true) {
+                      unlocked++;
+                      const ts = Number(ach?.unlocktime || 0);
+                      if (ts > maxTs) maxTs = ts;
+                    }
+                  }
+                  game.achievements_total = achievements.length;
+                  game.achievements_unlocked = unlocked;
+                  game.last_achievement_at = maxTs > 0 ? new Date(maxTs * 1000).toISOString() : null;
+                  achievementsUpdated++;
+                }
+              } catch {
+                // Ignorovat hry bez veřejných achievementů
+              }
+            })
+          );
+        }
+
+        const rowsToSync = requestedAppIds.length > 0 ? targetApps : formattedGames;
+        for (let i = 0; i < rowsToSync.length; i += 200) {
+          const chunk = rowsToSync.slice(i, i + 200);
+          const upRes = await fetchWithTimeout(`${supabaseUrl}/rest/v1/user_games?on_conflict=user_id,app_id`, {
+            method: "POST",
+            headers: { ...sbHeaders, Prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify(chunk)
+          });
+          if (!upRes.ok) {
+            const errText = await upRes.text();
+            throw new Error(`Supabase upsert selhal: ${errText}`);
+          }
+        }
+
+        return new Response(
+          JSON.stringify({ ok: true, gamesUpdated: rowsToSync.length, achievementsUpdated }),
+          { status: 200, headers: corsHeaders }
+        );
+      } catch (err) {
+        return new Response(
+          JSON.stringify({ error: err?.message || "Chyba synchronizace knihovny." }),
+          { status: 500, headers: corsHeaders }
+        );
       }
     }
 

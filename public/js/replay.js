@@ -35,8 +35,9 @@ function normalizeGenreToAxis(genres) {
 function filterGamesByPeriod(games, period) {
   if (period === 'all') return [...games];
   const year = Number(period);
+  const currentYear = new Date().getFullYear();
   return games.filter(g => {
-    if (!g.last_achievement_at) return year === 2026 && Number(g.playtime_hours || 0) > 0;
+    if (!g.last_achievement_at) return year === currentYear && Number(g.playtime_hours || 0) > 0;
     const d = new Date(g.last_achievement_at);
     return !Number.isNaN(d.getTime()) && d.getFullYear() === year;
   });
@@ -44,14 +45,22 @@ function filterGamesByPeriod(games, period) {
 
 async function loadGenreCacheAndSnapshots() {
   if (!state.currentUser) return;
-  const appIds = state.userGames.map(g => g.app_id);
+  const appIds = state.userGames.map(g => g.app_id).filter(Boolean);
 
   if (appIds.length > 0) {
-    const { data } = await supabaseClient
-      .from('game_genres')
-      .select('app_id, genres')
-      .in('app_id', appIds.slice(0, 200));
-    genreCache = new Map((data || []).map(row => [Number(row.app_id), row.genres || []]));
+    const merged = new Map();
+    const chunkSize = 200;
+    for (let i = 0; i < appIds.length; i += chunkSize) {
+      const chunk = appIds.slice(i, i + chunkSize);
+      const { data } = await supabaseClient
+        .from('game_genres')
+        .select('app_id, genres')
+        .in('app_id', chunk);
+      (data || []).forEach(row => merged.set(Number(row.app_id), row.genres || []));
+    }
+    genreCache = merged;
+  } else {
+    genreCache = new Map();
   }
 
   const { data: snaps } = await supabaseClient

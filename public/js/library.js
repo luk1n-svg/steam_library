@@ -3,6 +3,7 @@ import {
   state,
   escapeHtml,
   showToast,
+  loadAiEstimates,
   fetchAiEstimateForGame,
   estimateRemainingHours
 } from './state.js';
@@ -301,14 +302,18 @@ export async function handleSteamImport(event) {
     const payload = games.map(g => {
       const appId = Number(g.app_id);
       const existing = existingMap.get(appId);
+      const apiTotal = Number(g.achievements_total || 0);
+      const apiUnlocked = Number(g.achievements_unlocked || 0);
+      const existingTotal = Number(existing?.achievements_total || 0);
+      const existingUnlocked = Number(existing?.achievements_unlocked || 0);
       return {
         user_id: userId,
         app_id: appId,
         name: g.name,
         playtime_hours: Number(g.playtime_hours || 0),
-        achievements_unlocked: Number(existing?.achievements_unlocked || 0),
-        achievements_total: Number(existing?.achievements_total || 0),
-        last_achievement_at: existing?.last_achievement_at || null,
+        achievements_unlocked: apiTotal > 0 ? Math.max(apiUnlocked, existingUnlocked) : existingUnlocked,
+        achievements_total: apiTotal > 0 ? Math.max(apiTotal, existingTotal) : existingTotal,
+        last_achievement_at: g.last_achievement_at || existing?.last_achievement_at || null,
         is_platinum: Boolean(existing?.is_platinum || false),
         rating: existing?.rating ?? null,
         note: existing?.note ?? ''
@@ -336,6 +341,23 @@ export async function handleSteamImport(event) {
   }
 }
 
+async function fetchAllUserGames(userId) {
+  const allRows = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabaseClient
+      .from('user_games')
+      .select('*')
+      .eq('user_id', userId)
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return allRows;
+}
+
 export async function loadUserData() {
   const session = await getActiveSession();
   const userId = session?.user?.id || state.currentUser?.id;
@@ -345,22 +367,19 @@ export async function loadUserData() {
   loadingEl?.classList.remove('hidden');
 
   try {
-    const [gamesRes, listsRes] = await Promise.all([
-      supabaseClient
-        .from('user_games')
-        .select('*')
-        .eq('user_id', userId),
+    const [gamesData, listsRes] = await Promise.all([
+      fetchAllUserGames(userId),
       supabaseClient
         .from('custom_lists')
         .select('*')
         .eq('user_id', userId)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending: true }),
+      loadAiEstimates()
     ]);
 
-    if (gamesRes.error) throw gamesRes.error;
     if (listsRes.error) throw listsRes.error;
 
-    state.userGames = gamesRes.data || [];
+    state.userGames = gamesData || [];
     state.customLists = listsRes.data || [];
 
     const listIds = state.customLists.map(l => l.id);
@@ -434,18 +453,18 @@ export function selectFilter(filter) {
   if (filter === 'all') {
     const el = document.getElementById('nav-all');
     if (el) el.className = 'nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium bg-sky-500/15 text-sky-400 border border-sky-500/30 transition cursor-pointer';
-    titleEl.textContent = 'Všechny hry';
-    subtitleEl.textContent = 'Kompletní přehled tvé naimportované knihovny';
+    if (titleEl) titleEl.textContent = 'Všechny hry';
+    if (subtitleEl) subtitleEl.textContent = 'Kompletní přehled tvé naimportované knihovny';
   } else if (filter === 'platinum') {
     const el = document.getElementById('nav-platinum');
     if (el) el.className = 'nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 transition cursor-pointer';
-    titleEl.textContent = 'Vyplatinováno (100 %)';
-    subtitleEl.textContent = 'Hry se splněnými platinovými trofejemi';
+    if (titleEl) titleEl.textContent = 'Vyplatinováno (100 %)';
+    if (subtitleEl) subtitleEl.textContent = 'Hry se splněnými platinovými trofejemi';
   } else if (filter.startsWith('list:')) {
     const listId = filter.replace('list:', '');
     const list = state.customLists.find(l => l.id === listId);
-    titleEl.textContent = list ? list.name : 'Vlastní seznam';
-    subtitleEl.textContent = 'Hry zařazené do tohoto seznamu';
+    if (titleEl) titleEl.textContent = list ? list.name : 'Vlastní seznam';
+    if (subtitleEl) subtitleEl.textContent = 'Hry zařazené do tohoto seznamu';
   }
 
   renderCustomListsNav();
@@ -633,7 +652,8 @@ export function renderGames() {
       <article class="bg-steam-surface border ${game.is_platinum ? 'platinum-glow' : 'border-steam-border'} rounded-2xl overflow-hidden flex flex-col hover:border-sky-400/50 transition shadow-lg">
         <div class="relative aspect-[460/215] bg-steam-bg cursor-pointer overflow-hidden" onclick="openGameDetailModal(${safeAppId})">
           <img src="${headerImg}" alt="${escapeHtml(game.name)}"
-            onerror="handleImgError(this, ${safeAppId}, '${escapeHtml(game.name).replace(/'/g, "\\'")}', false)"
+            data-game-name="${escapeHtml(game.name)}"
+            onerror="handleImgError(this, ${safeAppId}, this.dataset.gameName || '', false)"
             class="w-full h-full object-cover hover:scale-105 transition-transform duration-300" />
           ${game.is_platinum ? '<span class="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold shadow">🏆 PLATINA</span>' : ''}
           ${game.rating ? `<span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/75 text-amber-300 text-[11px] font-bold">★ ${game.rating}/10</span>` : ''}
@@ -915,7 +935,7 @@ export function openAssignModal(appId) {
             <span class="w-2.5 h-2.5 rounded-full" style="background:${escapeHtml(list.color || '#38bdf8')}"></span>
             ${escapeHtml(list.name)}
           </span>
-          <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGameInList('${list.id}', ${Number(appId)}, this.checked)"
+          <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGameInList('${list.id}', ${Number(appId)}, this.checked, this)"
             class="w-4 h-4 accent-sky-400 cursor-pointer" />
         </label>
       `;
@@ -930,23 +950,39 @@ export function closeAssignModal() {
   state.activeAssignAppId = null;
 }
 
-export async function toggleGameInList(listId, appId, checked) {
+export async function toggleGameInList(listId, appId, checked, checkboxEl = null) {
+  const session = await getActiveSession();
+  if (!session?.user) {
+    if (checkboxEl) checkboxEl.checked = !checked;
+    showToast('Přihlášení vypršelo. Přihlas se prosím znovu.', 'error');
+    return;
+  }
+
+  const numericAppId = Number(appId);
   if (checked) {
     const { error } = await supabaseClient
       .from('list_items')
-      .upsert({ list_id: listId, app_id: Number(appId) }, { onConflict: 'list_id,app_id' });
-    if (!error) {
-      state.listItems.push({ list_id: listId, app_id: Number(appId) });
+      .upsert({ list_id: listId, app_id: numericAppId }, { onConflict: 'list_id,app_id' });
+    if (error) {
+      if (checkboxEl) checkboxEl.checked = false;
+      showToast('Chyba při přidávání hry do seznamu: ' + error.message, 'error');
+      return;
+    }
+    if (!state.listItems.some(i => i.list_id === listId && Number(i.app_id) === numericAppId)) {
+      state.listItems.push({ list_id: listId, app_id: numericAppId });
     }
   } else {
     const { error } = await supabaseClient
       .from('list_items')
       .delete()
       .eq('list_id', listId)
-      .eq('app_id', Number(appId));
-    if (!error) {
-      state.listItems = state.listItems.filter(i => !(i.list_id === listId && Number(i.app_id) === Number(appId)));
+      .eq('app_id', numericAppId);
+    if (error) {
+      if (checkboxEl) checkboxEl.checked = true;
+      showToast('Chyba při odebírání hry ze seznamu: ' + error.message, 'error');
+      return;
     }
+    state.listItems = state.listItems.filter(i => !(i.list_id === listId && Number(i.app_id) === numericAppId));
   }
 
   updateStats();

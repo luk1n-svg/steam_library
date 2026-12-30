@@ -1,4 +1,4 @@
-import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
+import { initAuthListeners, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
 import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
   loadUserData,
@@ -37,6 +37,11 @@ import {
   handleAddGameToSharedList,
   handleUpdateSharedItem,
   handleDeleteSharedItem,
+  addPlayerToParty,
+  updateSharedGameField,
+  removeSharedGame,
+  refreshAllMembersInSharedList,
+  syncFriendLibrary,
   openPublicProfileModal,
   closePublicProfileModal,
   setPartyGameFilter,
@@ -174,6 +179,9 @@ window.selectSharedList = selectSharedList;
 window.handleAddGameToSharedList = handleAddGameToSharedList;
 window.handleUpdateSharedItem = handleUpdateSharedItem;
 window.handleDeleteSharedItem = handleDeleteSharedItem;
+window.addPlayerToParty = addPlayerToParty;
+window.updateSharedGameField = updateSharedGameField;
+window.removeSharedGame = removeSharedGame;
 window.setPartyGameFilter = setPartyGameFilter;
 window.setPartyGameSort = setPartyGameSort;
 
@@ -201,5 +209,5 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  await initAuth();
+  initAuthListeners();
 });

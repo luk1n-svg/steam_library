@@ -159,7 +159,7 @@ export async function handleAuthSubmit(event) {
       if (error) throw error;
       if (data.session?.user) {
         state.session = data.session;
-        showToast('Účet vytvořen! Vítej ve SteamVault.', 'success');
+        showToast('Účet vytvořen! Vítej v TrophyChasers.', 'success');
         await initAuthenticatedUser(data.session.user, { force: true });
       } else {
         showToast('Registrace proběhla! Zkontroluj e-mail pro potvrzení účtu.', 'success');
@@ -192,6 +192,13 @@ export async function handleLogout() {
     // Pokračujeme v lokálním odhlášení i když signOut doběhne se zpožděním
   }
   localStorage.removeItem('steamvault-auth-token');
+  state.userGames = [];
+  state.customLists = [];
+  state.listItems = [];
+  state.steamId = '';
+  state.aiEstimates = {};
+  state.aiEstimateMeta = {};
+  state.achievementsByApp = {};
   showAuthScreen();
   showToast('Byl jsi odhlášen.', 'info');
 }

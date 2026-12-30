@@ -14,6 +14,28 @@ let isRecalculatingSharedAi = false;
 let refreshingMemberUserId = null;
 let partyGameFilter = 'all'; // 'all' | 'no_platinum' | 'started_by_any'
 let partyGameSort = 'order';   // 'order' | 'eta_asc' | 'name' | 'status'
+let playerSearchTimer = null;
+let playerSearchSeq = 0;
+
+async function fetchAllPartyMemberGames(memberIds) {
+  const allRows = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabaseClient
+      .from('user_games')
+      .select('user_id, app_id, name, playtime_hours, achievements_unlocked, achievements_total, last_achievement_at, is_platinum, rating, note')
+      .in('user_id', memberIds)
+      .range(from, from + pageSize - 1);
+    if (error) {
+      console.error('[Party] Chyba načítání her členů:', error.message);
+      break;
+    }
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return allRows;
+}
 
 function sanitizeImageUrl(url, fallbackUrl) {
   const trimmed = (url || '').trim();
@@ -231,11 +253,7 @@ async function loadActivePartyDetails() {
 
   const memberIds = partyMembers.map(m => m.id);
   if (memberIds.length > 0) {
-    const { data: gamesData } = await supabaseClient
-      .from('user_games')
-      .select('user_id, app_id, name, playtime_hours, achievements_unlocked, achievements_total, last_achievement_at, is_platinum, rating, note')
-      .in('user_id', memberIds);
-    partyMemberGames = gamesData || [];
+    partyMemberGames = await fetchAllPartyMemberGames(memberIds);
   } else {
     partyMemberGames = [];
   }
@@ -341,6 +359,7 @@ export async function refreshMemberAchievements(memberId) {
   try {
     const batchSize = 25;
     let updatedCount = 0;
+    let failedCount = 0;
 
     for (let i = 0; i < appIds.length; i += batchSize) {
       const batch = appIds.slice(i, i + batchSize);
@@ -406,6 +425,9 @@ export async function refreshMemberAchievements(memberId) {
               mine.is_platinum = isPlatinum;
             }
           }
+        } else {
+          failedCount++;
+          console.error('[Party] Chyba ukládání achievementů:', upErr.message);
         }
       }
     }
@@ -416,7 +438,13 @@ export async function refreshMemberAchievements(memberId) {
     }
 
     renderSharedListGames();
-    showToast(`Aktualizováno ${updatedCount} her u hráče ${member.username}.`, 'success');
+    if (failedCount > 0 && updatedCount === 0) {
+      showToast(`Nepodařilo se uložit achievementy hráče ${member.username} (zkontroluj oprávnění v databázi).`, 'error');
+    } else if (failedCount > 0) {
+      showToast(`Aktualizováno ${updatedCount} her u hráče ${member.username} (${failedCount} selhalo).`, 'error');
+    } else {
+      showToast(`Aktualizováno ${updatedCount} her u hráče ${member.username}.`, 'success');
+    }
   } catch (err) {
     showToast(`Nepodařilo se obnovit achievementy hráče ${member.username}: ${err.message}`, 'error');
   } finally {
@@ -481,56 +509,81 @@ export async function recalculateSharedListAiEstimates() {
   }
 }
 
-export async function handleSearchPlayers() {
-  const query = document.getElementById('player-search-input').value.trim();
+export async function handleSearchPlayers(options = {}) {
+  const immediate = Boolean(options?.immediate);
+  const input = document.getElementById('player-search-input');
   const resultsEl = document.getElementById('player-search-results');
+  if (!input || !resultsEl) return;
 
+  if (playerSearchTimer) {
+    clearTimeout(playerSearchTimer);
+    playerSearchTimer = null;
+  }
+
+  const query = input.value.trim();
   if (query.length < 2) {
+    playerSearchSeq++;
     resultsEl.innerHTML = '<p class="text-[11px] text-slate-500">Zadej alespoň 2 znaky přezdívky...</p>';
     return;
   }
 
-  const { data, error } = await supabaseClient
-    .from('profiles')
-    .select('id, username, avatar_url, bio')
-    .ilike('username', `%${query}%`)
-    .limit(8);
+  const runSearch = async () => {
+    const seq = ++playerSearchSeq;
+    const safeLike = query.replace(/[\\%_]/g, '\\$&');
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id, username, avatar_url, bio')
+      .ilike('username', `%${safeLike}%`)
+      .limit(8);
 
-  if (error) {
-    resultsEl.innerHTML = '<p class="text-xs text-rose-400">Chyba vyhledávání.</p>';
-    return;
+    if (seq !== playerSearchSeq) return;
+
+    if (error) {
+      resultsEl.innerHTML = '<p class="text-xs text-rose-400">Chyba vyhledávání.</p>';
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      resultsEl.innerHTML = '<p class="text-xs text-slate-400">Žádný hráč s touto přezdívkou nebyl nalezen.</p>';
+      return;
+    }
+
+    resultsEl.innerHTML = data.map(p => {
+      const alreadyInParty = partyMembers.some(m => m.id === p.id);
+      const fallbackAvatar = `https://placehold.co/64x64/182032/38bdf8?text=${encodeURIComponent((p.username || 'HR').slice(0, 2).toUpperCase())}`;
+      const avatar = sanitizeImageUrl(p.avatar_url, fallbackAvatar);
+
+      return `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-steam-bg border border-steam-border">
+          <button type="button" onclick="openPublicProfileModal('${p.id}')" class="flex items-center gap-2.5 text-left min-w-0 cursor-pointer hover:opacity-85">
+            <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0 bg-steam-card" />
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white truncate">${escapeHtml(p.username)}</div>
+              <div class="text-[10px] text-sky-400">Zobrazit profil</div>
+            </div>
+          </button>
+
+          ${alreadyInParty
+            ? '<span class="text-[11px] text-emerald-400 font-semibold px-2">V partě ✓</span>'
+            : `<button type="button" data-user-id="${escapeHtml(p.id)}" data-username="${escapeHtml(p.username)}"
+                onclick="addPlayerToParty(this.dataset.userId, this.dataset.username)"
+                class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0">
+                + Přidat
+              </button>`
+          }
+        </div>
+      `;
+    }).join('');
+  };
+
+  if (immediate) {
+    await runSearch();
+  } else {
+    playerSearchTimer = setTimeout(() => {
+      playerSearchTimer = null;
+      void runSearch();
+    }, 250);
   }
-
-  if (!data || data.length === 0) {
-    resultsEl.innerHTML = '<p class="text-xs text-slate-400">Žádný hráč s touto přezdívkou nebyl nalezen.</p>';
-    return;
-  }
-
-  resultsEl.innerHTML = data.map(p => {
-    const alreadyInParty = partyMembers.some(m => m.id === p.id);
-    const fallbackAvatar = `https://placehold.co/64x64/182032/38bdf8?text=${encodeURIComponent((p.username || 'HR').slice(0, 2).toUpperCase())}`;
-    const avatar = sanitizeImageUrl(p.avatar_url, fallbackAvatar);
-
-    return `
-      <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-steam-bg border border-steam-border">
-        <button type="button" onclick="openPublicProfileModal('${p.id}')" class="flex items-center gap-2.5 text-left min-w-0 cursor-pointer hover:opacity-85">
-          <img src="${escapeHtml(avatar)}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0 bg-steam-card" />
-          <div class="min-w-0">
-            <div class="text-xs font-bold text-white truncate">${escapeHtml(p.username)}</div>
-            <div class="text-[10px] text-sky-400">Zobrazit profil</div>
-          </div>
-        </button>
-
-        ${alreadyInParty
-          ? '<span class="text-[11px] text-emerald-400 font-semibold px-2">V partě ✓</span>'
-          : `<button type="button" onclick="addPlayerToParty('${p.id}', '${escapeHtml(p.username).replace(/'/g, "\\'")}')"
-              class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0">
-              + Přidat
-            </button>`
-        }
-      </div>
-    `;
-  }).join('');
 }
 
 export async function addPlayerToParty(userId, username) {
@@ -553,7 +606,7 @@ export async function addPlayerToParty(userId, username) {
 
   showToast(`Hráč ${username} byl přidán do party!`, 'success');
   await loadActivePartyDetails();
-  await handleSearchPlayers();
+  await handleSearchPlayers({ immediate: true });
 }
 
 export async function openPublicProfileModal(userId) {
@@ -1018,7 +1071,8 @@ function renderSharedListGames() {
       <div class="bg-steam-card border border-steam-border rounded-2xl p-4 flex flex-col lg:flex-row gap-4">
         <div class="w-full lg:w-56 shrink-0">
           <img src="${headerImg}" alt="${escapeHtml(item.game_name)}"
-            onerror="handleImgError(this, ${safeAppId}, '${escapeHtml(item.game_name).replace(/'/g, "\\'")}', false)"
+            data-game-name="${escapeHtml(item.game_name)}"
+            onerror="handleImgError(this, ${safeAppId}, this.dataset.gameName || '', false)"
             class="w-full aspect-[460/215] object-cover rounded-xl bg-steam-bg border border-steam-border" />
           <div class="mt-2.5 flex items-center justify-between gap-2">
             <select onchange="updateSharedGameField('${item.id}', 'status', this.value)"
@@ -1064,6 +1118,9 @@ function renderSharedListGames() {
 window.refreshMemberAchievements = refreshMemberAchievements;
 window.refreshAllMembersInSharedList = refreshAllMembersInSharedList;
 window.recalculateSharedListAiEstimates = recalculateSharedListAiEstimates;
+window.addPlayerToParty = addPlayerToParty;
+window.updateSharedGameField = updateSharedGameField;
+window.removeSharedGame = removeSharedGame;
 window.setPartyGameFilter = setPartyGameFilter;
 window.setPartyGameSort = setPartyGameSort;
 
