@@ -104,6 +104,17 @@ function getCachedAchievements(game, appId) {
   return [];
 }
 
+function buildGoogleGuideUrl(gameName, achName) {
+  const q = `${gameName || ''} "${achName}" achievement guide`.trim();
+  return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+}
+
+function buildAiGuideUrl(gameName, achName, desc) {
+  const descPart = desc ? ` (${desc})` : '';
+  const q = `Jak splnit achievement "${achName}"${descPart} ve hře ${gameName || ''}? Dej mi stručný návod krok za krokem.`;
+  return `https://gemini.google.com/app?q=${encodeURIComponent(q)}`;
+}
+
 function syncDetailStats(game) {
   if (!game) return;
   const safeAppId = Number(game.app_id);
@@ -148,6 +159,9 @@ export function renderDetailAchievements(achievements) {
   const listEl = document.getElementById('detail-achievements-list');
   if (!listEl) return;
 
+  const game = state.userGames.find(g => Number(g.app_id) === Number(activeDetailAppId));
+  const gameName = game?.name || document.getElementById('detail-title')?.textContent || '';
+
   const filterMode = document.getElementById('detail-ach-filter')?.value || 'all';
   const query = (document.getElementById('detail-ach-search')?.value || '').trim().toLowerCase();
 
@@ -189,11 +203,14 @@ export function renderDetailAchievements(achievements) {
       ? formatDateCs(typeof ach.unlocktime === 'number' ? ach.unlocktime * 1000 : ach.unlocktime)
       : (ach.unlocked_at ? formatDateCs(ach.unlocked_at) : '');
 
+    const googleUrl = buildGoogleGuideUrl(gameName, name);
+    const aiUrl = buildAiGuideUrl(gameName, name, desc);
+
     return `
       <div class="flex items-center gap-3.5 p-3 rounded-xl border ${
         unlocked
           ? 'bg-steam-bg/90 border-sky-500/30'
-          : 'bg-steam-bg/50 border-steam-border/70 opacity-75'
+          : 'bg-steam-bg/50 border-steam-border/70 opacity-80'
       }">
         ${iconUrl
           ? `<img src="${escapeHtml(iconUrl)}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 border border-steam-border bg-steam-surface" />`
@@ -207,6 +224,16 @@ export function renderDetailAchievements(achievements) {
             </span>
           </div>
           ${desc ? `<p class="text-xs text-slate-400 mt-0.5 line-clamp-2">${escapeHtml(desc)}</p>` : ''}
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <a href="${escapeHtml(googleUrl)}" target="_blank" rel="noopener noreferrer"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-steam-surface hover:bg-steam-hover text-slate-200 border border-steam-border transition">
+              Google Guide ↗
+            </a>
+            <a href="${escapeHtml(aiUrl)}" target="_blank" rel="noopener noreferrer"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition">
+              AI Guide ↗
+            </a>
+          </div>
         </div>
       </div>
     `;
