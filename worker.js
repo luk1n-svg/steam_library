@@ -631,7 +631,7 @@ export default {
           .sort((a, b) => b.playtime_hours - a.playtime_hours);
 
         const targetApps = requestedAppIds.length > 0
-          ? formattedGames.filter(g => requestedAppIds.includes(g.app_id))
+          ? formattedGames.filter(g => requestedAppIds.includes(g.app_id)).slice(0, 35)
           : formattedGames.filter(g => g.playtime_hours > 0).slice(0, 35);
 
         let achievementsUpdated = 0;

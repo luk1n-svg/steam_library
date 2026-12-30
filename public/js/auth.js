@@ -10,18 +10,33 @@ function isAppVisible() {
   return Boolean(appScreen && !appScreen.classList.contains('hidden'));
 }
 
+function clearUserState() {
+  state.userGames = [];
+  state.customLists = [];
+  state.listItems = [];
+  state.steamId = '';
+  state.aiEstimates = {};
+  state.aiEstimateMeta = {};
+  state.achievementsByApp = {};
+}
+
 function readSessionFromStorage() {
   try {
     const raw = localStorage.getItem('steamvault-auth-token');
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed?.user?.id && parsed?.access_token) {
-      return parsed;
+    const session = parsed?.user?.id && parsed?.access_token
+      ? parsed
+      : (parsed?.currentSession?.user?.id ? parsed.currentSession : null);
+    if (!session) return null;
+
+    if (session.expires_at) {
+      const expiresAtMs = Number(session.expires_at) * 1000;
+      if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now() + 30000) {
+        return null;
+      }
     }
-    if (parsed?.currentSession?.user?.id) {
-      return parsed.currentSession;
-    }
-    return null;
+    return session;
   } catch {
     return null;
   }
@@ -192,13 +207,7 @@ export async function handleLogout() {
     // Pokračujeme v lokálním odhlášení i když signOut doběhne se zpožděním
   }
   localStorage.removeItem('steamvault-auth-token');
-  state.userGames = [];
-  state.customLists = [];
-  state.listItems = [];
-  state.steamId = '';
-  state.aiEstimates = {};
-  state.aiEstimateMeta = {};
-  state.achievementsByApp = {};
+  clearUserState();
   showAuthScreen();
   showToast('Byl jsi odhlášen.', 'info');
 }
@@ -218,9 +227,7 @@ export async function initAuth() {
 export function initAuthListeners() {
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
     if (event === 'SIGNED_OUT') {
-      state.userGames = [];
-      state.customLists = [];
-      state.listItems = [];
+      clearUserState();
       showAuthScreen();
       return;
     }

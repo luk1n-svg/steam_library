@@ -65,10 +65,10 @@
       </div>
 
       <div class="grid grid-cols-2 gap-1 p-1 bg-steam-bg rounded-xl border border-steam-border mb-6">
-        <button id="tab-login" onclick="switchAuthTab('login')" class="py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition">
+        <button type="button" id="tab-login" onclick="switchAuthTab('login')" class="py-2 text-sm font-semibold rounded-lg bg-steam-card text-white shadow transition">
           Přihlásit se
         </button>
-        <button id="tab-register" onclick="switchAuthTab('register')" class="py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition">
+        <button type="button" id="tab-register" onclick="switchAuthTab('register')" class="py-2 text-sm font-semibold rounded-lg text-slate-400 hover:text-white transition">
           Vytvořit účet
         </button>
       </div>
@@ -117,19 +117,19 @@
           </button>
 
           <nav class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
-            <button id="page-tab-library" onclick="switchPage('library')"
+            <button type="button" id="page-tab-library" onclick="switchPage('library')"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-steam-card text-white shadow transition cursor-pointer">
               Knihovna
             </button>
-            <button id="page-tab-achievements" onclick="switchPage('achievements')"
+            <button type="button" id="page-tab-achievements" onclick="switchPage('achievements')"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
               <span>🏆</span> Achievementy
             </button>
-            <button id="page-tab-party" onclick="switchPage('party')"
+            <button type="button" id="page-tab-party" onclick="switchPage('party')"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
               <span>👥</span> Party &amp; Co-op
             </button>
-            <button id="page-tab-replay" onclick="switchPage('replay')"
+            <button type="button" id="page-tab-replay" onclick="switchPage('replay')"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1.5">
               <span>📊</span> Souhrn
             </button>
@@ -161,7 +161,7 @@
             </div>
           </button>
 
-          <button onclick="handleLogout()" title="Odhlásit se"
+          <button type="button" onclick="handleLogout()" title="Odhlásit se"
             class="p-2 rounded-xl bg-steam-card hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-steam-border transition cursor-pointer">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
@@ -200,13 +200,13 @@
         <div>
           <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 px-2 mb-2">Knihovna</div>
           <nav class="space-y-1">
-            <button onclick="selectFilter('all')" id="nav-all"
+            <button type="button" onclick="selectFilter('all')" id="nav-all"
               class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium bg-sky-500/15 text-sky-400 border border-sky-500/30 transition cursor-pointer">
               <span class="flex items-center gap-2.5"><span>🎮</span> Všechny hry</span>
               <span id="count-all" class="text-xs px-2 py-0.5 rounded-full bg-steam-bg text-slate-300">0</span>
             </button>
 
-            <button onclick="selectFilter('platinum')" id="nav-platinum"
+            <button type="button" onclick="selectFilter('platinum')" id="nav-platinum"
               class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-steam-card border border-transparent transition cursor-pointer">
               <span class="flex items-center gap-2.5"><span>🏆</span> Vyplatinováno (100 %)</span>
               <span id="count-platinum" class="text-xs px-2 py-0.5 rounded-full bg-steam-bg text-amber-400">0</span>
@@ -217,7 +217,7 @@
         <div>
           <div class="flex items-center justify-between px-2 mb-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Moje seznamy</span>
-            <button onclick="openNewListModal()" title="Vytvořit nový seznam"
+            <button type="button" onclick="openNewListModal()" title="Vytvořit nový seznam"
               class="text-xs text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 cursor-pointer">
               + Nový
             </button>
@@ -359,7 +359,13 @@
               <span class="inline-block w-3.5 h-3.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
               <span id="bulk-estimate-label" class="text-xs font-semibold text-white truncate">Připravuji přepočet...</span>
             </div>
-            <span id="bulk-estimate-count" class="text-xs font-mono text-sky-400 shrink-0">0 / 0 (0 %)</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="bulk-estimate-count" class="text-xs font-mono text-sky-400 shrink-0">0 / 0 (0 %)</span>
+              <button type="button" id="bulk-estimate-stop-btn" onclick="cancelBulkEstimateRefresh()"
+                class="hidden px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 cursor-pointer">
+                Zastavit
+              </button>
+            </div>
           </div>
           <div class="w-full h-2.5 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
             <div id="bulk-estimate-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
@@ -608,7 +614,7 @@
       <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
         <img id="profile-banner-img" src="" alt="" class="hidden w-full h-full object-cover" />
         <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
-        <button onclick="closeProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
+        <button type="button" onclick="closeProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
       </div>
       <div class="px-6 pb-6 -mt-12 relative">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
@@ -686,7 +692,7 @@
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-3">
         <h3 id="note-modal-title" class="text-base font-bold text-white truncate pr-4">Hodnocení a poznámka</h3>
-        <button onclick="closeNoteModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+        <button type="button" onclick="closeNoteModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
       <form onsubmit="handleSaveGameNote(event)" class="space-y-4">
         <div>
@@ -722,7 +728,7 @@
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold text-white">Vytvořit nový seznam</h3>
-        <button onclick="closeNewListModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+        <button type="button" onclick="closeNewListModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
       <form onsubmit="handleCreateList(event)" class="space-y-4">
         <div>
@@ -752,12 +758,12 @@
     <div class="bg-steam-surface border border-steam-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-2">
         <h3 id="assign-modal-title" class="text-base font-bold text-white truncate pr-4">Zařadit hru do seznamů</h3>
-        <button onclick="closeAssignModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+        <button type="button" onclick="closeAssignModal()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
       <p class="text-xs text-slate-400 mb-4">Vyber, ve kterých seznamech se má hra zobrazovat:</p>
       <div id="assign-lists-container" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
       <div class="flex justify-end pt-4 mt-4 border-t border-steam-border">
-        <button onclick="closeAssignModal()" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Hotovo</button>
+        <button type="button" onclick="closeAssignModal()" class="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-xl cursor-pointer">Hotovo</button>
       </div>
     </div>
   </div>
@@ -767,7 +773,7 @@
       <div class="relative h-36 sm:h-44 bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 overflow-hidden">
         <img id="pub-prof-banner" src="" alt="" class="hidden w-full h-full object-cover" />
         <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/20 to-transparent"></div>
-        <button onclick="closePublicProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
+        <button type="button" onclick="closePublicProfileModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition">✕</button>
       </div>
       <div class="px-6 pb-6 -mt-12 relative">
         <div class="flex items-end gap-4 mb-4">
@@ -811,7 +817,7 @@
         <div class="absolute inset-0 bg-gradient-to-t from-steam-surface via-steam-surface/40 to-transparent"></div>
         <span id="detail-platinum-badge" title="Vyplatinováno (100 %)"
           class="hidden absolute top-3 left-3 w-11 h-11 rounded-2xl text-2xl bg-black/65 backdrop-blur-sm border border-amber-400/50 shadow-lg shadow-amber-500/20 flex items-center justify-center">🏆</span>
-        <button onclick="closeGameDetailModal()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer transition">✕</button>
+        <button type="button" onclick="closeGameDetailModal()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer transition">✕</button>
         <div class="absolute bottom-4 left-5 right-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div class="min-w-0">
             <h3 id="detail-title" class="text-xl sm:text-2xl font-extrabold text-white drop-shadow truncate">Název hry</h3>
@@ -882,8 +888,6 @@
     <div class="bg-steam-surface border border-steam-border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div>
         <h2 class="text-xl font-extrabold text-white flex items-center gap-2"><span>📊</span> Steam Souhrn / Replay</h2>
-        <p class="text-xs text-slate-400 mt-0.5">
-        </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center gap-1 bg-steam-bg p-1 rounded-xl border border-steam-border">
@@ -918,8 +922,8 @@
         <div class="flex items-center justify-between mb-3">
           <h3 class="text-sm font-bold text-white">Pavučinový graf žánrů</h3>
           <div class="flex items-center gap-1.5 text-xs">
-            <button type="button" onclick="setRadarMetric('hours')" class="px-2.5 py-1 rounded-lg bg-steam-bg border border-steam-border text-sky-400 cursor-pointer">Podle hodin</button>
-            <button type="button" onclick="setRadarMetric('games')" class="px-2.5 py-1 rounded-lg bg-steam-bg border border-steam-border text-slate-300 cursor-pointer">Podle her</button>
+            <button type="button" data-metric="hours" onclick="setRadarMetric('hours')" class="radar-metric-btn px-2.5 py-1 rounded-lg bg-steam-bg border border-sky-400/50 text-sky-400 cursor-pointer transition">Podle hodin</button>
+            <button type="button" data-metric="games" onclick="setRadarMetric('games')" class="radar-metric-btn px-2.5 py-1 rounded-lg bg-steam-bg border border-steam-border text-slate-300 hover:text-white cursor-pointer transition">Podle her</button>
           </div>
         </div>
         <div id="replay-radar-container"></div>

@@ -11,7 +11,7 @@ let activeSharedListId = null;
 let sharedListGames = [];
 let partyMemberGames = [];
 let isRecalculatingSharedAi = false;
-let refreshingMemberUserId = null;
+const refreshingMemberUserIds = new Set();
 let partyGameFilter = 'all'; // 'all' | 'no_platinum' | 'started_by_any'
 let partyGameSort = 'order';   // 'order' | 'eta_asc' | 'name' | 'status'
 let playerSearchTimer = null;
@@ -299,7 +299,7 @@ function renderPartyMembers() {
     const fallbackAvatar = `https://placehold.co/80x80/182032/38bdf8?text=${encodeURIComponent((m.username || 'HR').slice(0, 2).toUpperCase())}`;
     const avatar = sanitizeImageUrl(m.avatar_url, fallbackAvatar);
     const steamId = extractSteamIdFromProfile(m);
-    const isRefreshing = refreshingMemberUserId === m.id;
+    const isRefreshing = refreshingMemberUserIds.has(m.id);
     const isMe = state.currentUser?.id === m.id;
 
     return `
@@ -335,6 +335,8 @@ function renderPartyMembers() {
 }
 
 export async function refreshMemberAchievements(memberId) {
+  if (refreshingMemberUserIds.has(memberId)) return;
+
   const session = await ensureValidSession();
   if (!session) return;
 
@@ -353,11 +355,11 @@ export async function refreshMemberAchievements(memberId) {
     return;
   }
 
-  refreshingMemberUserId = memberId;
+  refreshingMemberUserIds.add(memberId);
   renderPartyMembers();
 
   try {
-    const batchSize = 25;
+    const batchSize = 15;
     let updatedCount = 0;
     let failedCount = 0;
 
@@ -366,7 +368,7 @@ export async function refreshMemberAchievements(memberId) {
       const res = await fetch('/api/steam-achievements', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steamId, appIds: batch })
+        body: JSON.stringify({ steamId, appIds: batch, includeDetails: false })
       });
 
       if (!res.ok) {
@@ -438,6 +440,13 @@ export async function refreshMemberAchievements(memberId) {
     }
 
     renderSharedListGames();
+    if (failedCount > 0 && memberId !== state.currentUser?.id && session?.access_token) {
+      const synced = await syncFriendLibrary(memberId, { silent: true });
+      if (synced) {
+        showToast(`Achievementy hráče ${member.username} byly synchronizovány přes server.`, 'success');
+        return;
+      }
+    }
     if (failedCount > 0 && updatedCount === 0) {
       showToast(`Nepodařilo se uložit achievementy hráče ${member.username} (zkontroluj oprávnění v databázi).`, 'error');
     } else if (failedCount > 0) {
@@ -448,7 +457,7 @@ export async function refreshMemberAchievements(memberId) {
   } catch (err) {
     showToast(`Nepodařilo se obnovit achievementy hráče ${member.username}: ${err.message}`, 'error');
   } finally {
-    refreshingMemberUserId = null;
+    refreshingMemberUserIds.delete(memberId);
     renderPartyMembers();
   }
 }
@@ -610,12 +619,15 @@ export async function addPlayerToParty(userId, username) {
 }
 
 export async function openPublicProfileModal(userId) {
-  const [{ data: profile }, { data: games }] = await Promise.all([
-    supabaseClient.from('profiles').select('*').eq('id', userId).single(),
-    supabaseClient.from('user_games').select('*').eq('user_id', userId)
+  const [{ data: profile, error: profErr }, games] = await Promise.all([
+    supabaseClient.from('profiles').select('*').eq('id', userId).maybeSingle(),
+    fetchAllPartyMemberGames([userId])
   ]);
 
-  if (!profile) return;
+  if (profErr || !profile) {
+    showToast('Nepodařilo se načíst profil hráče.', 'error');
+    return;
+  }
 
   const userGameList = games || [];
   const totalGames = userGameList.length;
@@ -917,9 +929,9 @@ function buildSharedListSummaryHtml() {
             <button
               type="button"
               onclick="refreshMemberAchievements('${member.id}')"
-              ${!steamId || refreshingMemberUserId === member.id ? 'disabled' : ''}
+              ${!steamId || refreshingMemberUserIds.has(member.id) ? 'disabled' : ''}
               class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-sky-300 border border-sky-500/30 text-[10px] font-semibold cursor-pointer">
-              ${refreshingMemberUserId === member.id ? '↻ ...' : '↻ Ach.'}
+              ${refreshingMemberUserIds.has(member.id) ? '↻ ...' : '↻ Ach.'}
             </button>
           </div>
         </div>
@@ -956,7 +968,7 @@ function buildSharedListSummaryHtml() {
           <button
             type="button"
             onclick="refreshAllMembersInSharedList()"
-            ${refreshingMemberUserId ? 'disabled' : ''}
+            ${refreshingMemberUserIds.size > 0 ? 'disabled' : ''}
             class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover disabled:opacity-50 text-sky-300 border border-sky-500/30 transition cursor-pointer">
             ↻ Obnovit ach. všech
           </button>
@@ -1129,33 +1141,51 @@ export const handleInvitePlayer = addPlayerToParty;
 export const handleUpdateSharedItem = updateSharedGameField;
 export const handleDeleteSharedItem = removeSharedGame;
 
-export async function syncFriendLibrary(targetUserId) {
+export async function syncFriendLibrary(targetUserId, { silent = false } = {}) {
   const session = await ensureValidSession();
-  if (!session?.access_token) return;
+  if (!session?.access_token) return false;
 
   const listAppIds = [...new Set(sharedListGames.map(g => Number(g.app_id)).filter(Boolean))];
-  showToast('Synchronizuji knihovnu a achievementy hráče...', 'info');
+  if (!silent) showToast('Synchronizuji knihovnu a achievementy hráče...', 'info');
 
   try {
-    const res = await fetch('/api/sync-friend-library', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({ targetUserId, appIds: listAppIds })
-    });
+    const chunkSize = 30;
+    const batches = listAppIds.length > 0
+      ? Array.from({ length: Math.ceil(listAppIds.length / chunkSize) }, (_, idx) =>
+          listAppIds.slice(idx * chunkSize, (idx + 1) * chunkSize)
+        )
+      : [[]];
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error || `Chyba (${res.status})`);
+    let totalGamesUpdated = 0;
+    let totalAchUpdated = 0;
+
+    for (const appBatch of batches) {
+      const res = await fetch('/api/sync-friend-library', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ targetUserId, appIds: appBatch })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `Chyba (${res.status})`);
+      totalGamesUpdated += Number(data.gamesUpdated || 0);
+      totalAchUpdated += Number(data.achievementsUpdated || 0);
+    }
 
     await loadActivePartyDetails();
-    showToast(
-      `Synchronizováno ${data.gamesUpdated || 0} her (${data.achievementsUpdated || 0} s achievementy).`,
-      'success'
-    );
+    if (!silent) {
+      showToast(
+        `Synchronizováno ${totalGamesUpdated} her (${totalAchUpdated} s achievementy).`,
+        'success'
+      );
+    }
+    return true;
   } catch (err) {
-    showToast(err?.message || 'Nepodařilo se synchronizovat knihovnu.', 'error');
+    if (!silent) showToast(err?.message || 'Nepodařilo se synchronizovat knihovnu.', 'error');
+    return false;
   }
 }
 

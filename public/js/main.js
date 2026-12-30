@@ -19,6 +19,7 @@ import {
   renderGames,
   handleRefreshAllEstimates,
   handleRefreshWishlistEstimates,
+  cancelBulkEstimateRefresh,
   setPlatinumFilterMode,
   setProgressFilterMode,
   setEstimateFilterMode,
@@ -155,6 +156,7 @@ window.selectFilter = selectFilter;
 window.renderGames = renderGames;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
+window.cancelBulkEstimateRefresh = cancelBulkEstimateRefresh;
 window.setPlatinumFilterMode = setPlatinumFilterMode;
 window.setProgressFilterMode = setProgressFilterMode;
 window.setEstimateFilterMode = setEstimateFilterMode;
@@ -210,4 +212,32 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 
   initAuthListeners();
+
+  const modalCloseHandlers = [
+    ['game-detail-modal', closeGameDetailModal],
+    ['public-profile-modal', closePublicProfileModal],
+    ['profile-modal', closeProfileModal],
+    ['note-modal', closeNoteModal],
+    ['new-list-modal', closeNewListModal],
+    ['assign-modal', closeAssignModal]
+  ];
+
+  for (const [modalId, closeFn] of modalCloseHandlers) {
+    if (modalId === 'game-detail-modal') continue;
+    const modalEl = document.getElementById(modalId);
+    modalEl?.addEventListener('click', (e) => {
+      if (e.target === modalEl) closeFn();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    for (const [modalId, closeFn] of modalCloseHandlers) {
+      const modalEl = document.getElementById(modalId);
+      if (modalEl && !modalEl.classList.contains('hidden')) {
+        closeFn();
+        break;
+      }
+    }
+  });
 });

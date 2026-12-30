@@ -1,4 +1,5 @@
 import { supabaseClient, state, escapeHtml, showToast } from './state.js';
+import { getActiveSession } from './auth.js';
 
 let replayPeriod = '2026';
 let radarMetric = 'hours';
@@ -44,7 +45,9 @@ function filterGamesByPeriod(games, period) {
 }
 
 async function loadGenreCacheAndSnapshots() {
-  if (!state.currentUser) return;
+  const session = await getActiveSession();
+  const userId = session?.user?.id || state.currentUser?.id;
+  if (!userId) return;
   const appIds = state.userGames.map(g => g.app_id).filter(Boolean);
 
   if (appIds.length > 0) {
@@ -66,13 +69,17 @@ async function loadGenreCacheAndSnapshots() {
   const { data: snaps } = await supabaseClient
     .from('replay_snapshots')
     .select('*')
-    .eq('user_id', state.currentUser.id)
+    .eq('user_id', userId)
     .order('created_at', { ascending: false });
   snapshots = snaps || [];
 }
 
 export async function syncReplayGenres() {
-  if (!state.currentUser) return;
+  const session = await getActiveSession();
+  if (!session?.user) {
+    showToast('Přihlášení vypršelo. Přihlas se prosím znovu.', 'error');
+    return;
+  }
   const btn = document.getElementById('replay-sync-genres-btn');
   const targets = state.userGames
     .filter(g => Number(g.playtime_hours || 0) > 0 && !genreCache.has(Number(g.app_id)))
@@ -125,7 +132,11 @@ export async function syncReplayGenres() {
 }
 
 export async function saveReplaySnapshot() {
-  if (!state.currentUser) return;
+  const session = await getActiveSession();
+  if (!session?.user) {
+    showToast('Přihlášení vypršelo. Přihlas se prosím znovu.', 'error');
+    return;
+  }
   const periodGames = filterGamesByPeriod(state.userGames, replayPeriod);
   const totalHours = Number(periodGames.reduce((s, g) => s + Number(g.playtime_hours || 0), 0).toFixed(1));
   const unlocked = periodGames.reduce((s, g) => s + Number(g.achievements_unlocked || 0), 0);
@@ -142,7 +153,7 @@ export async function saveReplaySnapshot() {
   const { error } = await supabaseClient
     .from('replay_snapshots')
     .upsert({
-      user_id: state.currentUser.id,
+      user_id: session.user.id,
       period_key: periodKey,
       total_hours: totalHours,
       games_count: periodGames.length,
@@ -279,6 +290,12 @@ export function setReplayPeriod(period) {
 
 export function setRadarMetric(metric) {
   radarMetric = metric;
+  document.querySelectorAll('.radar-metric-btn').forEach(btn => {
+    const active = btn.dataset.metric === metric;
+    btn.className = `radar-metric-btn px-2.5 py-1 rounded-lg bg-steam-bg border cursor-pointer transition ${
+      active ? 'border-sky-400/50 text-sky-400' : 'border-steam-border text-slate-300 hover:text-white'
+    }`;
+  });
   renderReplayView();
 }
 

@@ -8,8 +8,11 @@ import {
   estimateRemainingHours
 } from './state.js';
 import { getActiveSession } from './auth.js';
+import { renderAchievementsTable } from './achievements.js';
 
 let isBulkEstimating = false;
+let bulkProgressHideTimer = null;
+let bulkAbortController = null;
 
 const FILTER_STORAGE_KEY = 'tc_library_filters_v1';
 
@@ -293,6 +296,21 @@ export async function handleSteamImport(event) {
       if (steamId) localStorage.setItem(`steam_id_${userId}`, steamId);
     } catch {
       // Ignorovat chyby storage
+    }
+
+    // Best-effort uložení SteamID64 do profiles, aby fungovalo obnovování achievementů v Partě
+    if (steamId) {
+      try {
+        const { error: profErr } = await supabaseClient
+          .from('profiles')
+          .update({ steam_id: steamId })
+          .eq('id', userId);
+        if (!profErr && state.userProfile) {
+          state.userProfile.steam_id = steamId;
+        }
+      } catch {
+        // Ignorovat, pokud sloupec steam_id v DB ještě neexistuje
+      }
     }
 
     const existingMap = new Map(
@@ -616,6 +634,17 @@ export function renderGames() {
 
   if (list.length === 0) {
     grid.innerHTML = '';
+    const emptyTitle = emptyState.querySelector('h3');
+    const emptyDesc = emptyState.querySelector('p');
+    if (state.userGames.length > 0) {
+      if (emptyTitle) emptyTitle.textContent = 'Žádné hry neodpovídají filtru';
+      if (emptyDesc) emptyDesc.textContent = 'Zkus upravit vyhledávání nebo klikni na „Reset filtrů“.';
+    } else {
+      if (emptyTitle) emptyTitle.textContent = 'Zatím tu nejsou žádné hry';
+      if (emptyDesc) {
+        emptyDesc.innerHTML = 'Vlož v horní liště odkaz na svůj veřejný Steam profil (např. <span class="text-slate-300 font-mono">https://steamcommunity.com/id/tvoje_jmeno</span>) a klikni na Načíst knihovnu.';
+      }
+    }
     emptyState.classList.remove('hidden');
     return;
   }
@@ -710,6 +739,12 @@ export function renderGames() {
   }).join('');
 }
 
+export function cancelBulkEstimateRefresh() {
+  if (bulkAbortController) {
+    bulkAbortController.abort();
+  }
+}
+
 async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDone }) {
   if (isBulkEstimating) return;
 
@@ -719,7 +754,14 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
     return;
   }
 
+  if (bulkProgressHideTimer) {
+    clearTimeout(bulkProgressHideTimer);
+    bulkProgressHideTimer = null;
+  }
+
   isBulkEstimating = true;
+  bulkAbortController = new AbortController();
+  const signal = bulkAbortController.signal;
   const statusEl = statusElId ? document.getElementById(statusElId) : null;
   const buttons = btnIds.map(id => document.getElementById(id)).filter(Boolean);
 
@@ -728,8 +770,13 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
   const progressCount = document.getElementById('bulk-estimate-count');
   const progressBar = document.getElementById('bulk-estimate-bar');
   const progressRemaining = document.getElementById('bulk-estimate-remaining');
+  const stopBtn = document.getElementById('bulk-estimate-stop-btn');
 
   if (progressWrap) progressWrap.classList.remove('hidden');
+  if (stopBtn) {
+    stopBtn.classList.remove('hidden');
+    stopBtn.disabled = false;
+  }
 
   buttons.forEach(btn => {
     btn.disabled = true;
@@ -739,6 +786,7 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
 
   let updated = 0;
   let failed = 0;
+  let processed = 0;
   const total = targets.length;
 
   const updateProgressUI = (done, currentName = '') => {
@@ -763,6 +811,7 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
     updateProgressUI(0, targets[0]?.name || '');
 
     for (let i = 0; i < total; i++) {
+      if (signal.aborted) break;
       const game = targets[i];
       updateProgressUI(i, game.name);
       if (statusEl) {
@@ -770,33 +819,45 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
       }
 
       const hours = await fetchAiEstimateForGame(game.app_id, game.name, { force: true }).catch(() => null);
+      processed = i + 1;
       if (hours) {
         updated++;
       } else {
         failed++;
       }
 
-      updateProgressUI(i + 1, targets[i + 1]?.name || '');
+      updateProgressUI(processed, signal.aborted ? '' : (targets[i + 1]?.name || ''));
       renderGames();
-      await new Promise(resolve => setTimeout(resolve, 350));
+      if (!signal.aborted && i + 1 < total) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
     }
 
+    const abortedText = signal.aborted ? ' (zastaveno)' : '';
     if (statusEl) {
-      statusEl.textContent = `Hotovo: ${updated}/${total}` + (failed ? `, bez odhadu ${failed}` : '');
+      statusEl.textContent = `Hotovo: ${updated}/${processed}${abortedText}` + (failed ? `, bez odhadu ${failed}` : '');
+    }
+    if (progressLabel && signal.aborted) {
+      progressLabel.textContent = `Přepočet zastaven: ${updated}/${processed}`;
     }
 
     showToast(
-      `${labelDone}: ${updated}/${total}` + (failed ? `, bez odhadu ${failed}` : ''),
+      `${labelDone}${abortedText}: ${updated}/${processed}` + (failed ? `, bez odhadu ${failed}` : ''),
       updated > 0 ? 'success' : 'info'
     );
   } finally {
     isBulkEstimating = false;
+    bulkAbortController = null;
+    if (stopBtn) stopBtn.classList.add('hidden');
     buttons.forEach(btn => {
       btn.disabled = false;
       if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
     });
     if (progressWrap) {
-      setTimeout(() => progressWrap.classList.add('hidden'), 3500);
+      bulkProgressHideTimer = setTimeout(() => {
+        progressWrap.classList.add('hidden');
+        bulkProgressHideTimer = null;
+      }, 3500);
     }
   }
 }
@@ -847,6 +908,7 @@ export async function togglePlatinum(appId) {
   game.is_platinum = nextVal;
   updateStats();
   renderGames();
+  renderAchievementsTable();
   showToast(nextVal ? `🏆 ${game.name} označeno jako vyplatinováno!` : `Platina u ${game.name} zrušena.`, 'success');
 }
 
@@ -1040,6 +1102,7 @@ window.handleSteamImport = handleSteamImport;
 window.loadUserData = loadUserData;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
+window.cancelBulkEstimateRefresh = cancelBulkEstimateRefresh;
 window.setPlatinumFilterMode = setPlatinumFilterMode;
 window.setProgressFilterMode = setProgressFilterMode;
 window.setEstimateFilterMode = setEstimateFilterMode;

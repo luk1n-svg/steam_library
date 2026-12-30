@@ -18,10 +18,6 @@ export const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABAS
   }
 });
 
-supabaseClient.auth.onAuthStateChange((event, session) => {
-  console.log('[Auth]', event, session ? `Přihlášen (${session.user.email})` : 'Bez session');
-});
-
 export const state = {
   currentUser: null,
   userProfile: null,
