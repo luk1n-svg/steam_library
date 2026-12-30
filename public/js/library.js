@@ -235,6 +235,107 @@ export function updateStats() {
   });
 }
 
+export async function handleSteamImport(event) {
+  event?.preventDefault?.();
+  event?.stopPropagation?.();
+
+  if (window.location.search === '?') {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
+  const session = await getActiveSession();
+  const userId = session?.user?.id || state.currentUser?.id;
+  if (!userId) {
+    showToast('Pro načtení knihovny se nejprve přihlas.', 'error');
+    return;
+  }
+
+  const desktopInput = document.getElementById('steam-url-input');
+  const mobileInput = document.getElementById('steam-url-input-mobile');
+  const activeInput = document.activeElement === mobileInput ? mobileInput : desktopInput;
+  const profileUrl = (activeInput?.value || desktopInput?.value || mobileInput?.value || '').trim();
+
+  if (!profileUrl) {
+    showToast('Zadej prosím odkaz nebo ID Steam profilu.', 'error');
+    return;
+  }
+
+  if (desktopInput && !desktopInput.value) desktopInput.value = profileUrl;
+  if (mobileInput && !mobileInput.value) mobileInput.value = profileUrl;
+
+  const btn = document.getElementById('import-btn');
+  const mobileBtn = document.getElementById('import-btn-mobile');
+  const loadingEl = document.getElementById('loading-state');
+
+  if (btn) btn.disabled = true;
+  if (mobileBtn) mobileBtn.disabled = true;
+  loadingEl?.classList.remove('hidden');
+
+  try {
+    const res = await fetch('/api/steam-library', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileUrl })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || `Chyba Steam API (${res.status}).`);
+    }
+
+    const games = Array.isArray(data?.games) ? data.games : [];
+    const steamId = String(data?.steamId || '');
+
+    state.steamId = steamId;
+    try {
+      localStorage.setItem(`steam_url_${userId}`, profileUrl);
+      if (steamId) localStorage.setItem(`steam_id_${userId}`, steamId);
+    } catch {
+      // Ignorovat chyby storage
+    }
+
+    const existingMap = new Map(
+      (state.userGames || []).map(g => [Number(g.app_id), g])
+    );
+
+    const payload = games.map(g => {
+      const appId = Number(g.app_id);
+      const existing = existingMap.get(appId);
+      return {
+        user_id: userId,
+        app_id: appId,
+        name: g.name,
+        playtime_hours: Number(g.playtime_hours || 0),
+        achievements_unlocked: Number(existing?.achievements_unlocked || 0),
+        achievements_total: Number(existing?.achievements_total || 0),
+        last_achievement_at: existing?.last_achievement_at || null,
+        is_platinum: Boolean(existing?.is_platinum || false),
+        rating: existing?.rating ?? null,
+        note: existing?.note ?? ''
+      };
+    });
+
+    const batchSize = 200;
+    for (let i = 0; i < payload.length; i += batchSize) {
+      const batch = payload.slice(i, i + batchSize);
+      const { error: upErr } = await supabaseClient
+        .from('user_games')
+        .upsert(batch, { onConflict: 'user_id,app_id' });
+      if (upErr) throw upErr;
+    }
+
+    await loadUserData();
+    showToast(`Načteno a uloženo ${games.length} her ze Steamu.`, 'success');
+  } catch (err) {
+    console.error('[Steam Import]', err);
+    showToast(err?.message || 'Nepodařilo se načíst Steam knihovnu.', 'error');
+  } finally {
+    loadingEl?.classList.add('hidden');
+    if (btn) btn.disabled = false;
+    if (mobileBtn) mobileBtn.disabled = false;
+  }
+}
+
 export async function loadUserData() {
   const session = await getActiveSession();
   const userId = session?.user?.id || state.currentUser?.id;
@@ -899,6 +1000,7 @@ export async function handleSaveGameNote(e) {
   showToast('Hodnocení a poznámka uloženy.', 'success');
 }
 
+window.handleSteamImport = handleSteamImport;
 window.loadUserData = loadUserData;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
