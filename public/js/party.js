@@ -438,9 +438,7 @@ export async function refreshAllMembersInSharedList() {
     return;
   }
 
-  for (const m of membersWithSteam) {
-    await refreshMemberAchievements(m.id);
-  }
+  await Promise.allSettled(membersWithSteam.map(m => refreshMemberAchievements(m.id)));
 }
 
 export async function recalculateSharedListAiEstimates() {

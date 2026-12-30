@@ -165,8 +165,4 @@ window.handleImgError = handleImgError;
 
 window.addEventListener('DOMContentLoaded', async () => {
   await initAuth();
-  const appScreen = document.getElementById('app-screen');
-  if (appScreen && !appScreen.classList.contains('hidden')) {
-    await loadUserData();
-  }
 });
