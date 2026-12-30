@@ -68,8 +68,9 @@ function ensureEstimateButton() {
 }
 
 function ensureExternalLinks(safeAppId, gameName) {
+  const container = document.getElementById('detail-external-links');
   const steamLink = document.getElementById('detail-steam-link');
-  if (!steamLink || !steamLink.parentElement) return;
+  if (!container || !steamLink) return;
 
   const hltbUrl = `https://howlongtobeat.com/?q=${encodeURIComponent(gameName || '')}`;
   const shUrl = `https://steamhunters.com/apps/${safeAppId}/achievements`;
@@ -82,8 +83,8 @@ function ensureExternalLinks(safeAppId, gameName) {
     hltbLink.rel = 'noopener noreferrer';
     hltbLink.textContent = 'HowLongToBeat ↗';
     hltbLink.className =
-      'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-card hover:bg-steam-hover text-amber-300 border border-amber-400/30 transition shrink-0';
-    steamLink.insertAdjacentElement('afterend', hltbLink);
+      'px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover text-amber-300 border border-amber-400/30 transition whitespace-nowrap shrink-0';
+    container.appendChild(hltbLink);
   }
   hltbLink.href = hltbUrl;
 
@@ -95,8 +96,8 @@ function ensureExternalLinks(safeAppId, gameName) {
     shLink.rel = 'noopener noreferrer';
     shLink.textContent = 'SteamHunters ↗';
     shLink.className =
-      'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-card hover:bg-steam-hover text-emerald-300 border border-emerald-400/30 transition shrink-0';
-    hltbLink.insertAdjacentElement('afterend', shLink);
+      'px-3 py-1.5 rounded-xl text-xs font-semibold bg-steam-card hover:bg-steam-hover text-emerald-300 border border-emerald-400/30 transition whitespace-nowrap shrink-0';
+    container.appendChild(shLink);
   }
   shLink.href = shUrl;
 }
@@ -154,21 +155,19 @@ function syncDetailStats(game) {
   const safeAppId = Number(game.app_id);
   const unlocked = Number(game.achievements_unlocked || 0);
   const total = Number(game.achievements_total || 0);
+  const isPlatinum = Boolean(game.is_platinum);
   const pct = total > 0
     ? Math.min(100, Math.round((unlocked / total) * 100))
-    : (game.is_platinum ? 100 : 0);
+    : (isPlatinum ? 100 : 0);
 
   const est = getEffectiveEstimate(game);
-  const remainingText = game.is_platinum
+  const remainingText = isPlatinum
     ? '0 h (100 %)'
     : (est.status === 'ok' ? est.label : '—');
 
-  const platBtn = document.getElementById('detail-platinum-btn');
-  if (platBtn) {
-    platBtn.className = game.is_platinum
-      ? 'px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer bg-amber-400/20 text-amber-300 border-amber-400/50'
-      : 'px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer bg-steam-card hover:bg-steam-hover text-slate-200 border-steam-border';
-    platBtn.textContent = game.is_platinum ? '🏆 Platina (100 %)' : '🏆 Platina';
+  const platBadge = document.getElementById('detail-platinum-badge');
+  if (platBadge) {
+    platBadge.classList.toggle('hidden', !isPlatinum);
   }
 
   document.getElementById('detail-playtime').textContent = `${Number(game.playtime_hours || 0)} hod.`;
@@ -212,7 +211,7 @@ export function renderDetailAchievements(achievements) {
     items = items.filter(a => {
       const name = String(a.name || a.displayName || '').toLowerCase();
       const desc = String(a.description || '').toLowerCase();
-      return name.includes(name) && (name.includes(query) || desc.includes(query));
+      return name.includes(query) || desc.includes(query);
     });
   }
 
@@ -318,7 +317,7 @@ export async function openGameDetailModal(appId) {
     return;
   } else {
     document.getElementById('detail-achievements-list').innerHTML =
-      '<div class="p-6 text-center text-xs text-slate-400">Klikni na „↻ Obnovit achievementy“ pro načtení detailního seznamu ze Steamu.</div>';
+      '<div class="p-6 text-center text-xs text-slate-400">Klikni na „↻“ pro načtení detailního seznamu achievementů ze Steamu.</div>';
   }
 
   modal?.classList.remove('hidden');
@@ -358,7 +357,7 @@ export async function refreshGameAchievements() {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = '↻ Načítám...';
+    btn.textContent = '…';
   }
   if (listEl) {
     listEl.innerHTML = '<div class="p-6 text-center text-xs text-slate-400">Načítám achievementy ze Steamu...</div>';
@@ -445,7 +444,7 @@ export async function refreshGameAchievements() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '↻ Obnovit achievementy';
+      btn.textContent = '↻';
     }
   }
 }
