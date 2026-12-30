@@ -74,12 +74,20 @@ function extractAchievementsPayload(data, appId) {
     ? data.results.find(r => Number(r.app_id ?? r.appId) === appId) || data.results[0]
     : data;
 
-  const achievements = Array.isArray(entry?.achievements)
-    ? entry.achievements
-    : Array.isArray(data?.achievements)
-      ? data.achievements
-      : [];
+  const candidates = [
+    entry?.achievements,
+    entry?.items,
+    entry?.list,
+    entry?.details,
+    entry?.achievement_list,
+    entry?.playerstats?.achievements,
+    data?.achievements,
+    data?.items,
+    data?.list,
+    data?.playerstats?.achievements
+  ];
 
+  const achievements = candidates.find(arr => Array.isArray(arr) && arr.length > 0) || [];
   return { achievements, entry };
 }
 
