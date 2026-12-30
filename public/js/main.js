@@ -2,7 +2,6 @@ import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.
 import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
   loadUserData,
-  handleSteamImport,
   togglePlatinum,
   openNoteModal,
   closeNoteModal,
@@ -104,6 +103,9 @@ export function goHome() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+const previousSteamImportHandler =
+  typeof window.handleSteamImport === 'function' ? window.handleSteamImport.bind(window) : null;
+
 async function safeHandleSteamImport(event) {
   event?.preventDefault?.();
   event?.stopPropagation?.();
@@ -120,10 +122,11 @@ async function safeHandleSteamImport(event) {
   if (desktopInput && !desktopInput.value && rawValue) desktopInput.value = rawValue;
   if (mobileInput && !mobileInput.value && rawValue) mobileInput.value = rawValue;
 
-  if (typeof handleSteamImport === 'function') {
-    return await handleSteamImport(event);
+  if (previousSteamImportHandler) {
+    return await previousSteamImportHandler(event);
   }
-  console.error('handleSteamImport není dostupný v library.js');
+
+  console.warn('Handler pro import Steam knihovny není zaregistrován.');
 }
 
 window.switchAuthTab = switchAuthTab;
