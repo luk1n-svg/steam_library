@@ -13,7 +13,6 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
-    // 1. ENDPOINT: Import seznamu her + resolvování SteamID64
     if (url.pathname === "/api/steam-library" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -68,7 +67,6 @@ export default {
       }
     }
 
-    // 2. ENDPOINT: Stažení achievementů pro dávku her (max. 40 na jedno volání)
     if (url.pathname === "/api/steam-achievements" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -197,7 +195,6 @@ export default {
       }
     }
 
-    // 2b. ENDPOINT: Detailní seznam achievementů pro jednu hru
     if (url.pathname === "/api/steam-game-achievements" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -275,7 +272,6 @@ export default {
       }
     }
 
-    // 2c. ENDPOINT: Žánry ze Steam Store API
     if (url.pathname === "/api/steam-genres" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -309,7 +305,6 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: Živé vyhledávání (Tavily) + Cloudflare Workers AI
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const body = await request.json();

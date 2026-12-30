@@ -2,6 +2,7 @@ import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.
 import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
   loadUserData,
+  handleSteamImport,
   togglePlatinum,
   openNoteModal,
   closeNoteModal,
@@ -103,6 +104,28 @@ export function goHome() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+async function safeHandleSteamImport(event) {
+  event?.preventDefault?.();
+  event?.stopPropagation?.();
+
+  if (window.location.search === '?') {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
+  const desktopInput = document.getElementById('steam-url-input');
+  const mobileInput = document.getElementById('steam-url-input-mobile');
+  const activeInput = document.activeElement === mobileInput ? mobileInput : desktopInput;
+  const rawValue = (activeInput?.value || desktopInput?.value || mobileInput?.value || '').trim();
+
+  if (desktopInput && !desktopInput.value && rawValue) desktopInput.value = rawValue;
+  if (mobileInput && !mobileInput.value && rawValue) mobileInput.value = rawValue;
+
+  if (typeof handleSteamImport === 'function') {
+    return await handleSteamImport(event);
+  }
+  console.error('handleSteamImport není dostupný v library.js');
+}
+
 window.switchAuthTab = switchAuthTab;
 window.handleAuthSubmit = handleAuthSubmit;
 window.handleLogout = handleLogout;
@@ -113,6 +136,7 @@ window.handleSaveProfile = handleSaveProfile;
 window.openPublicProfileModal = openPublicProfileModal;
 window.closePublicProfileModal = closePublicProfileModal;
 
+window.handleSteamImport = safeHandleSteamImport;
 window.togglePlatinum = togglePlatinum;
 window.openNoteModal = openNoteModal;
 window.closeNoteModal = closeNoteModal;
@@ -165,5 +189,17 @@ window.recalculateGameEstimate = recalculateGameEstimate;
 window.handleImgError = handleImgError;
 
 window.addEventListener('DOMContentLoaded', async () => {
+  if (window.location.search === '?') {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
+  for (const formId of ['steam-import-form', 'steam-import-form-mobile']) {
+    const form = document.getElementById(formId);
+    if (form && !form.dataset.boundImport) {
+      form.dataset.boundImport = '1';
+      form.addEventListener('submit', safeHandleSteamImport);
+    }
+  }
+
   await initAuth();
 });

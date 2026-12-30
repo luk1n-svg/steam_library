@@ -139,7 +139,7 @@
           </nav>
         </div>
 
-        <form onsubmit="handleSteamImport(event)" class="hidden md:flex flex-1 max-w-xl items-center gap-2">
+        <form id="steam-import-form" action="javascript:void(0)" onsubmit="handleSteamImport(event)" class="hidden md:flex flex-1 max-w-xl items-center gap-2">
           <div class="relative flex-1">
             <input type="text" id="steam-url-input" placeholder="Vlož odkaz na Steam profil (např. https://steamcommunity.com/id/...)"
               class="w-full pl-3.5 pr-3 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 transition" />
@@ -175,10 +175,10 @@
       </div>
 
       <div class="md:hidden px-4 pb-3">
-        <form onsubmit="handleSteamImport(event)" class="flex items-center gap-2">
+        <form id="steam-import-form-mobile" action="javascript:void(0)" onsubmit="handleSteamImport(event)" class="flex items-center gap-2">
           <input type="text" id="steam-url-input-mobile" placeholder="Odkaz na Steam profil..."
             class="flex-1 px-3 py-2 bg-steam-bg border border-steam-border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
-          <button type="submit" class="px-3.5 py-2 bg-sky-500 text-slate-950 font-semibold text-xs rounded-xl">
+          <button type="submit" id="import-btn-mobile" class="px-3.5 py-2 bg-sky-500 text-slate-950 font-semibold text-xs rounded-xl">
             Načíst
           </button>
         </form>
