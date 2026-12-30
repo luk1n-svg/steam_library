@@ -87,6 +87,55 @@ export function updateStats() {
   });
 }
 
+export async function loadUserData() {
+  const session = await getActiveSession();
+  const userId = session?.user?.id || state.currentUser?.id;
+  if (!userId) return;
+
+  const loadingEl = document.getElementById('loading-state');
+  loadingEl?.classList.remove('hidden');
+
+  try {
+    const [gamesRes, listsRes] = await Promise.all([
+      supabaseClient
+        .from('user_games')
+        .select('*')
+        .eq('user_id', userId),
+      supabaseClient
+        .from('custom_lists')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
+    ]);
+
+    if (gamesRes.error) throw gamesRes.error;
+    if (listsRes.error) throw listsRes.error;
+
+    state.userGames = gamesRes.data || [];
+    state.customLists = listsRes.data || [];
+
+    const listIds = state.customLists.map(l => l.id);
+    if (listIds.length > 0) {
+      const { data: itemsData, error: itemsErr } = await supabaseClient
+        .from('list_items')
+        .select('*')
+        .in('list_id', listIds);
+      if (itemsErr) throw itemsErr;
+      state.listItems = itemsData || [];
+    } else {
+      state.listItems = [];
+    }
+
+    updateStats();
+    renderCustomListsNav();
+    renderGames();
+  } catch (err) {
+    showToast('Chyba při načítání knihovny: ' + (err?.message || err), 'error');
+  } finally {
+    loadingEl?.classList.add('hidden');
+  }
+}
+
 export function renderCustomListsNav() {
   const nav = document.getElementById('custom-lists-nav');
   if (!nav) return;
@@ -591,5 +640,6 @@ export async function handleSaveGameNote(e) {
   showToast('Hodnocení a poznámka uloženy.', 'success');
 }
 
+window.loadUserData = loadUserData;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
