@@ -67,6 +67,40 @@ function ensureEstimateButton() {
   input.parentElement?.appendChild(btn);
 }
 
+function ensureExternalLinks(safeAppId, gameName) {
+  const steamLink = document.getElementById('detail-steam-link');
+  if (!steamLink || !steamLink.parentElement) return;
+
+  const hltbUrl = `https://howlongtobeat.com/?q=${encodeURIComponent(gameName || '')}`;
+  const shUrl = `https://steamhunters.com/apps/${safeAppId}/achievements`;
+
+  let hltbLink = document.getElementById('detail-hltb-link');
+  if (!hltbLink) {
+    hltbLink = document.createElement('a');
+    hltbLink.id = 'detail-hltb-link';
+    hltbLink.target = '_blank';
+    hltbLink.rel = 'noopener noreferrer';
+    hltbLink.textContent = 'HowLongToBeat ↗';
+    hltbLink.className =
+      'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-card hover:bg-steam-hover text-amber-300 border border-amber-400/30 transition shrink-0';
+    steamLink.insertAdjacentElement('afterend', hltbLink);
+  }
+  hltbLink.href = hltbUrl;
+
+  let shLink = document.getElementById('detail-steamhunters-link');
+  if (!shLink) {
+    shLink = document.createElement('a');
+    shLink.id = 'detail-steamhunters-link';
+    shLink.target = '_blank';
+    shLink.rel = 'noopener noreferrer';
+    shLink.textContent = 'SteamHunters ↗';
+    shLink.className =
+      'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-card hover:bg-steam-hover text-emerald-300 border border-emerald-400/30 transition shrink-0';
+    hltbLink.insertAdjacentElement('afterend', shLink);
+  }
+  shLink.href = shUrl;
+}
+
 function extractAchievementsPayload(data, appId) {
   if (Array.isArray(data)) return { achievements: data, entry: null };
 
@@ -178,7 +212,7 @@ export function renderDetailAchievements(achievements) {
     items = items.filter(a => {
       const name = String(a.name || a.displayName || '').toLowerCase();
       const desc = String(a.description || '').toLowerCase();
-      return name.includes(query) || desc.includes(query);
+      return name.includes(name) && (name.includes(query) || desc.includes(query));
     });
   }
 
@@ -262,6 +296,8 @@ export async function openGameDetailModal(appId) {
   document.getElementById('detail-title').textContent = game.name || 'Detail hry';
   document.getElementById('detail-appid').textContent = `AppID: ${safeAppId}`;
   document.getElementById('detail-steam-link').href = `https://store.steampowered.com/app/${safeAppId}`;
+
+  ensureExternalLinks(safeAppId, game.name || '');
 
   const filterEl = document.getElementById('detail-ach-filter');
   const searchEl = document.getElementById('detail-ach-search');
