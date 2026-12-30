@@ -6,6 +6,8 @@ let radarMetric = 'hours';
 let genreCache = new Map();
 let snapshots = [];
 
+const REPLAY_IMPORT_PREFIX = 'trophychasers_imported_replay_';
+
 const RADAR_AXES = [
   { key: 'Action', label: 'Akce' },
   { key: 'RPG', label: 'RPG' },
@@ -17,6 +19,86 @@ const RADAR_AXES = [
   { key: 'Sports & Racing', label: 'Závody/Sport' }
 ];
 
+function getImportedReplay(period) {
+  if (period === 'all') return null;
+  try {
+    const raw = localStorage.getItem(`${REPLAY_IMPORT_PREFIX}${period}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseReplayMarkdown(md) {
+  const getNum = (regex) => {
+    const m = md.match(regex);
+    return m ? parseInt(m[1].replace(/\s/g, ''), 10) : null;
+  };
+
+  // Tabulka nejhranějších her: | Hra | Podíl času | Počet relací |
+  const topGames = [];
+  const rowRegex = /^\|\s*([^|\n-]+?)\s*\|\s*(\d+)\s*%\s*\|\s*(\d+)\s*\|/gm;
+  let match;
+  while ((match = rowRegex.exec(md)) !== null) {
+    topGames.push({
+      name: match[1].trim(),
+      sharePct: parseInt(match[2], 10),
+      sessions: parseInt(match[3], 10)
+    });
+  }
+
+  // Žánry ze sekce "## Nejčastější žánry"
+  const genresSection = md.match(/##\s*Nejčastější žánry\s*([\s\S]*?)(?:\n##|$)/i);
+  const genres = genresSection
+    ? genresSection[1]
+        .split('\n')
+        .map(l => l.replace(/^[-*]\s*/, '').trim())
+        .filter(Boolean)
+    : [];
+
+  return {
+    source: 'steam_replay_md',
+    year: replayPeriod === 'all' ? 2026 : Number(replayPeriod),
+    importedAt: new Date().toISOString(),
+    gamesPlayed: getNum(/\*\*Odehrané hry\*\*:\s*([\d\s]+)/i),
+    newGames: getNum(/\*\*Nově rozehrané hry\*\*:\s*([\d\s]+)/i),
+    achievementsUnlocked: getNum(/\*\*Odemčené achievementy\*\*:\s*([\d\s]+)/i),
+    rareAchievements: getNum(/\*\*Vzácné achievementy\*\*:\s*([\d\s]+)/i),
+    completedSets: getNum(/\*\*Dokončené sety achievementů\*\*:\s*([\d\s]+)/i),
+    longestStreakDays: getNum(/\*\*Nejdelší série \(streak\)\*\*:\s*(\d+)/i),
+    topGames,
+    genres
+  };
+}
+
+export async function handleReplayFileImport(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const targetYear = replayPeriod === 'all' ? '2026' : replayPeriod;
+    const data = file.name.toLowerCase().endsWith('.json')
+      ? JSON.parse(text)
+      : parseReplayMarkdown(text);
+
+    localStorage.setItem(`${REPLAY_IMPORT_PREFIX}${targetYear}`, JSON.stringify(data));
+    showToast(`Steam Replay ${targetYear} byl úspěšně importován.`, 'success');
+    await renderReplayView();
+  } catch (err) {
+    showToast('Nepodařilo se přečíst soubor: ' + err.message, 'error');
+  } finally {
+    if (event?.target) event.target.value = '';
+  }
+}
+
+export async function clearImportedReplay() {
+  if (replayPeriod === 'all') return;
+  localStorage.removeItem(`${REPLAY_IMPORT_PREFIX}${replayPeriod}`);
+  showToast(`Importovaná data pro ${replayPeriod} byla smazána.`, 'info');
+  await renderReplayView();
+}
+
 function normalizeGenreToAxis(genres) {
   const list = Array.isArray(genres) ? genres.map(g => String(g).toLowerCase()) : [];
   const matched = new Set();
@@ -26,9 +108,9 @@ function normalizeGenreToAxis(genres) {
     if (g.includes('adventure')) matched.add('Adventure');
     if (g.includes('strategy') || g.includes('tactical')) matched.add('Strategy');
     if (g.includes('indie')) matched.add('Indie');
-    if (g.includes('sim')) matched.add('Simulation');
+    if (g.includes('sim') || g.includes('farm')) matched.add('Simulation');
     if (g.includes('shooter') || g.includes('fps')) matched.add('Shooter');
-    if (g.includes('sport') || g.includes('rac')) matched.add('Sports & Racing');
+    if (g.includes('sport') || g.includes('rac') || g.includes('football') || g.includes('soccer')) matched.add('Sports & Racing');
   }
   return Array.from(matched);
 }
@@ -38,7 +120,11 @@ function filterGamesByPeriod(games, period) {
   const year = Number(period);
   const currentYear = new Date().getFullYear();
   return games.filter(g => {
-    if (!g.last_achievement_at) return year === currentYear && Number(g.playtime_hours || 0) > 0;
+    const hrs = Number(g.playtime_hours || 0);
+    if (!g.last_achievement_at) {
+      // Filtr proti 5minutovým úletům (např. ETS2): bez achievementu v daném roce ignorovat hry pod 0.5 h
+      return year === currentYear && hrs >= 0.5;
+    }
     const d = new Date(g.last_achievement_at);
     return !Number.isNaN(d.getTime()) && d.getFullYear() === year;
   });
@@ -138,9 +224,12 @@ export async function saveReplaySnapshot() {
     return;
   }
   const periodGames = filterGamesByPeriod(state.userGames, replayPeriod);
+  const imported = getImportedReplay(replayPeriod);
+
   const totalHours = Number(periodGames.reduce((s, g) => s + Number(g.playtime_hours || 0), 0).toFixed(1));
-  const unlocked = periodGames.reduce((s, g) => s + Number(g.achievements_unlocked || 0), 0);
-  const platinums = periodGames.filter(g => g.is_platinum).length;
+  const unlocked = imported?.achievementsUnlocked ?? periodGames.reduce((s, g) => s + Number(g.achievements_unlocked || 0), 0);
+  const platinums = imported?.completedSets ?? periodGames.filter(g => g.is_platinum).length;
+  const gamesCount = imported?.gamesPlayed ?? periodGames.length;
 
   const weights = {};
   RADAR_AXES.forEach(a => { weights[a.key] = 0; });
@@ -156,7 +245,7 @@ export async function saveReplaySnapshot() {
       user_id: session.user.id,
       period_key: periodKey,
       total_hours: totalHours,
-      games_count: periodGames.length,
+      games_count: gamesCount,
       achievements_unlocked: unlocked,
       platinums_count: platinums,
       genre_weights: weights
@@ -216,15 +305,45 @@ export async function renderReplayView() {
   if (!state.currentUser) return;
   await loadGenreCacheAndSnapshots();
 
+  const imported = getImportedReplay(replayPeriod);
   const periodGames = filterGamesByPeriod(state.userGames, replayPeriod);
   const totalHours = periodGames.reduce((s, g) => s + Number(g.playtime_hours || 0), 0);
   const unlocked = periodGames.reduce((s, g) => s + Number(g.achievements_unlocked || 0), 0);
   const platinums = periodGames.filter(g => g.is_platinum).length;
 
-  document.getElementById('replay-kpi-games').textContent = periodGames.length;
-  document.getElementById('replay-kpi-hours').textContent = `${totalHours.toFixed(1)} h`;
-  document.getElementById('replay-kpi-ach').textContent = unlocked;
-  document.getElementById('replay-kpi-plat').textContent = platinums;
+  const badgeEl = document.getElementById('replay-source-badge');
+  const clearBtn = document.getElementById('replay-clear-import-btn');
+  if (badgeEl) badgeEl.classList.toggle('hidden', !imported);
+  if (clearBtn) clearBtn.classList.toggle('hidden', !imported);
+
+  const gamesLabel = document.getElementById('replay-kpi-games-label');
+  const hoursLabel = document.getElementById('replay-kpi-hours-label');
+  const achLabel = document.getElementById('replay-kpi-ach-label');
+  const platLabel = document.getElementById('replay-kpi-plat-label');
+
+  if (imported) {
+    if (gamesLabel) gamesLabel.textContent = 'Odehrané hry (Replay)';
+    if (hoursLabel) hoursLabel.textContent = imported.longestStreakDays != null ? 'Nejdelší série (streak)' : 'Odehráno';
+    if (achLabel) achLabel.textContent = 'Achievementy (Replay)';
+    if (platLabel) platLabel.textContent = 'Dokončené sety';
+
+    document.getElementById('replay-kpi-games').textContent = imported.gamesPlayed ?? periodGames.length;
+    document.getElementById('replay-kpi-hours').textContent = imported.longestStreakDays != null
+      ? `${imported.longestStreakDays} dní`
+      : `${totalHours.toFixed(1)} h`;
+    document.getElementById('replay-kpi-ach').textContent = imported.achievementsUnlocked ?? unlocked;
+    document.getElementById('replay-kpi-plat').textContent = imported.completedSets ?? platinums;
+  } else {
+    if (gamesLabel) gamesLabel.textContent = 'Hry v období';
+    if (hoursLabel) hoursLabel.textContent = 'Odehráno';
+    if (achLabel) achLabel.textContent = 'Achievementy';
+    if (platLabel) platLabel.textContent = '100 % hry';
+
+    document.getElementById('replay-kpi-games').textContent = periodGames.length;
+    document.getElementById('replay-kpi-hours').textContent = `${totalHours.toFixed(1)} h`;
+    document.getElementById('replay-kpi-ach').textContent = unlocked;
+    document.getElementById('replay-kpi-plat').textContent = platinums;
+  }
 
   const axisScores = RADAR_AXES.map(axis => {
     let val = 0;
@@ -239,29 +358,43 @@ export async function renderReplayView() {
 
   document.getElementById('replay-radar-container').innerHTML = renderRadarSvg(axisScores);
 
-  const topGames = [...periodGames]
-    .sort((a, b) => Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0))
-    .slice(0, 8);
-
   const topEl = document.getElementById('replay-top-games');
-  if (topGames.length === 0) {
-    topEl.innerHTML = '<p class="text-xs text-slate-400">Pro zvolené období nejsou k dispozici žádná data.</p>';
-  } else {
-    topEl.innerHTML = topGames.map(g => {
-      const hrs = Number(g.playtime_hours || 0);
-      const pct = totalHours > 0 ? Math.min(100, Math.round((hrs / totalHours) * 100)) : 0;
-      return `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-semibold text-white truncate pr-2">${escapeHtml(g.name)}</span>
-            <span class="text-slate-400 shrink-0">${hrs} h (${pct} %)</span>
-          </div>
-          <div class="h-2 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
-            <div class="h-full bg-sky-400" style="width:${pct}%"></div>
-          </div>
+  if (imported && Array.isArray(imported.topGames) && imported.topGames.length > 0) {
+    topEl.innerHTML = imported.topGames.map(g => `
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-white truncate pr-2">${escapeHtml(g.name)}</span>
+          <span class="text-slate-400 shrink-0">${g.sessions ? `${g.sessions} relací • ` : ''}${g.sharePct} %</span>
         </div>
-      `;
-    }).join('');
+        <div class="h-2 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
+          <div class="h-full bg-emerald-400" style="width:${Math.min(100, g.sharePct)}%"></div>
+        </div>
+      </div>
+    `).join('');
+  } else {
+    const topGames = [...periodGames]
+      .sort((a, b) => Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0))
+      .slice(0, 8);
+
+    if (topGames.length === 0) {
+      topEl.innerHTML = '<p class="text-xs text-slate-400">Pro zvolené období nejsou k dispozici žádná data.</p>';
+    } else {
+      topEl.innerHTML = topGames.map(g => {
+        const hrs = Number(g.playtime_hours || 0);
+        const pct = totalHours > 0 ? Math.min(100, Math.round((hrs / totalHours) * 100)) : 0;
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-white truncate pr-2">${escapeHtml(g.name)}</span>
+              <span class="text-slate-400 shrink-0">${hrs} h (${pct} %)</span>
+            </div>
+            <div class="h-2 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
+              <div class="h-full bg-sky-400" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
   }
 
   const snapsEl = document.getElementById('replay-snapshots-list');
@@ -303,3 +436,5 @@ window.setReplayPeriod = setReplayPeriod;
 window.setRadarMetric = setRadarMetric;
 window.syncReplayGenres = syncReplayGenres;
 window.saveReplaySnapshot = saveReplaySnapshot;
+window.handleReplayFileImport = handleReplayFileImport;
+window.clearImportedReplay = clearImportedReplay;
