@@ -103,34 +103,80 @@ function writeLocalAiMeta(metaMap) {
   }
 }
 
+function normalizeGroundingSources(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(item => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') return String(item.url || item.uri || '').trim();
+      return '';
+    })
+    .filter(Boolean);
+}
+
+function isMissingColumnError(error) {
+  const msg = String(error?.message || '').toLowerCase();
+  return error?.code === '42703' || msg.includes('column') || msg.includes('schema cache');
+}
+
 export async function loadAiEstimates() {
   const localMeta = readLocalAiMeta();
-  const { data, error } = await supabaseClient
-    .from('game_ai_estimates')
-    .select('app_id, completionist_hours');
+  let data = null;
+  let error = null;
 
-  if (!error && data) {
-    state.aiEstimates = {};
-    state.aiEstimateMeta = {};
-    data.forEach(row => {
-      const appId = Number(row.app_id);
-      const val = Number(row.completionist_hours);
-      if (Number.isFinite(val) && val > 0) {
-        const meta = localMeta[appId];
-        if (meta && meta.version && meta.version !== AI_ESTIMATE_CACHE_VERSION) {
-          return;
-        }
-        state.aiEstimates[appId] = val;
-        if (meta) state.aiEstimateMeta[appId] = meta;
-      }
-    });
+  const fullRes = await supabaseClient
+    .from('game_ai_estimates')
+    .select('app_id, completionist_hours, source, range_found, note, grounding_sources, cache_version, updated_at');
+
+  if (fullRes.error && isMissingColumnError(fullRes.error)) {
+    const legacyRes = await supabaseClient
+      .from('game_ai_estimates')
+      .select('app_id, completionist_hours');
+    data = legacyRes.data;
+    error = legacyRes.error;
+  } else {
+    data = fullRes.data;
+    error = fullRes.error;
   }
+
+  if (error || !data) return;
+
+  state.aiEstimates = {};
+  state.aiEstimateMeta = {};
+  const mergedLocalMeta = { ...localMeta };
+
+  data.forEach(row => {
+    const appId = Number(row.app_id);
+    const val = Number(row.completionist_hours);
+    if (!Number.isFinite(val) || val <= 0) return;
+
+    const fallback = localMeta[appId] || {};
+    const version = row.cache_version || fallback.version || AI_ESTIMATE_CACHE_VERSION;
+    if (version !== AI_ESTIMATE_CACHE_VERSION) return;
+
+    const metaEntry = {
+      version,
+      source: row.source ?? fallback.source ?? '',
+      rangeFound: row.range_found ?? fallback.rangeFound ?? '',
+      note: row.note ?? fallback.note ?? '',
+      groundingSources: row.grounding_sources
+        ? normalizeGroundingSources(row.grounding_sources)
+        : normalizeGroundingSources(fallback.groundingSources),
+      updatedAt: row.updated_at || fallback.updatedAt || null
+    };
+
+    state.aiEstimates[appId] = val;
+    state.aiEstimateMeta[appId] = metaEntry;
+    mergedLocalMeta[appId] = metaEntry;
+  });
+
+  writeLocalAiMeta(mergedLocalMeta);
 }
 
 export async function fetchAiEstimateForGame(appId, gameName, { force = false } = {}) {
   const numericAppId = Number(appId);
   const localMeta = readLocalAiMeta();
-  const cachedMeta = localMeta[numericAppId];
+  const cachedMeta = state.aiEstimateMeta?.[numericAppId] || localMeta[numericAppId];
 
   if (
     !force &&
@@ -172,13 +218,16 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
     const hours = Number(data?.hours ?? data?.completionist_hours ?? data?.hours_100);
     if (!Number.isFinite(hours) || hours <= 0) return null;
 
+    const groundingSources = normalizeGroundingSources(data?.groundingSources);
+    const updatedAt = new Date().toISOString();
+
     const metaEntry = {
       version: AI_ESTIMATE_CACHE_VERSION,
       source: data?.source || '',
       rangeFound: data?.range_found || '',
       note: data?.note || '',
-      groundingSources: Array.isArray(data?.groundingSources) ? data.groundingSources : [],
-      updatedAt: new Date().toISOString()
+      groundingSources,
+      updatedAt
     };
 
     state.aiEstimates = state.aiEstimates || {};
@@ -189,14 +238,36 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
     localMeta[numericAppId] = metaEntry;
     writeLocalAiMeta(localMeta);
 
-    await supabaseClient.from('game_ai_estimates').upsert(
-      {
-        app_id: numericAppId,
-        game_name: gameName,
-        completionist_hours: hours
-      },
-      { onConflict: 'app_id' }
-    );
+    const fullPayload = {
+      app_id: numericAppId,
+      game_name: gameName,
+      completionist_hours: hours,
+      source: metaEntry.source || null,
+      range_found: metaEntry.rangeFound || null,
+      note: metaEntry.note || null,
+      grounding_sources: groundingSources,
+      cache_version: AI_ESTIMATE_CACHE_VERSION,
+      updated_at: updatedAt
+    };
+
+    const { error: upsertErr } = await supabaseClient
+      .from('game_ai_estimates')
+      .upsert(fullPayload, { onConflict: 'app_id' });
+
+    if (upsertErr && isMissingColumnError(upsertErr)) {
+      await supabaseClient
+        .from('game_ai_estimates')
+        .upsert(
+          {
+            app_id: numericAppId,
+            game_name: gameName,
+            completionist_hours: hours
+          },
+          { onConflict: 'app_id' }
+        );
+    } else if (upsertErr) {
+      console.warn('[AI Estimate] Nepodařilo se uložit metadata do Supabase:', upsertErr.message);
+    }
 
     return hours;
   } finally {
@@ -210,7 +281,8 @@ export async function prefetchAiEstimates(games, { concurrency = 3, onProgress }
     if (!g || g.is_platinum) return false;
     const appId = Number(g.app_id);
     if (state.pendingAiAppIds?.has(appId)) return false;
-    const hasCurrentVersion = Boolean(state.aiEstimates?.[appId]) && localMeta[appId]?.version === AI_ESTIMATE_CACHE_VERSION;
+    const meta = state.aiEstimateMeta?.[appId] || localMeta[appId];
+    const hasCurrentVersion = Boolean(state.aiEstimates?.[appId]) && meta?.version === AI_ESTIMATE_CACHE_VERSION;
     return !hasCurrentVersion;
   });
   if (queue.length === 0) return;
@@ -252,7 +324,8 @@ export function estimateRemainingHours(game) {
       source: 'ai',
       aiSource: meta.source || '',
       rangeFound: meta.rangeFound || '',
-      aiNote: meta.note || ''
+      aiNote: meta.note || '',
+      groundingSources: meta.groundingSources || []
     };
   }
 
