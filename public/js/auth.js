@@ -135,7 +135,9 @@ export function switchAuthTab(mode) {
   }
 }
 
-export async function handleAuthSubmit(e) {
+export async function handleAuthSubmit(event) {
+  event?.preventDefault?.();
+  event?.stopPropagation?.();
   e.preventDefault();
   const email = document.getElementById('auth-email')?.value.trim() || '';
   const password = document.getElementById('auth-password')?.value || '';

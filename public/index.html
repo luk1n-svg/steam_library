@@ -73,7 +73,7 @@
         </button>
       </div>
 
-      <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+        <form id="auth-form" method="post" action="javascript:void(0);" onsubmit="return handleAuthSubmit(event);" class="space-y-4">
         <div id="username-field" class="hidden">
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Přezdívka</label>
           <input type="text" id="auth-username" placeholder="Např. TrophyHunterCZ"
