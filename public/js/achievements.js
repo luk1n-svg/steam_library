@@ -1,5 +1,17 @@
 import { state, escapeHtml } from './state.js';
 
+let achSortKey = null;
+let achSortDir = null; // 'asc' | 'desc' | null
+
+const ACH_COLUMNS = [
+  { key: 'name', label: 'Hra', align: 'text-left', extraClass: '' },
+  { key: 'hours', label: 'Odehráno', align: 'text-right', extraClass: '' },
+  { key: 'unlocked', label: 'Achievementy', align: 'text-center', extraClass: '' },
+  { key: 'last_ach', label: 'Poslední ach.', align: 'text-center', extraClass: '' },
+  { key: 'percent', label: 'Postup', align: 'text-left', extraClass: 'w-48' },
+  { key: 'status', label: 'Stav', align: 'text-right', extraClass: '' }
+];
+
 function formatLastAchievement(isoValue) {
   if (!isoValue) return '<span class="text-slate-500">—</span>';
   const date = new Date(isoValue);
@@ -11,12 +23,66 @@ function formatLastAchievement(isoValue) {
   });
 }
 
+function getPercent(game) {
+  const unlocked = Number(game.achievements_unlocked || 0);
+  const total = Number(game.achievements_total || 0);
+  if (total > 0) return unlocked / total;
+  return game.is_platinum ? 1 : 0;
+}
+
+function getTimestamp(isoValue) {
+  if (!isoValue) return 0;
+  const ts = new Date(isoValue).getTime();
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+function renderTableHeader() {
+  const theadRow = document.getElementById('achievements-table-head');
+  if (!theadRow) return;
+
+  theadRow.innerHTML = ACH_COLUMNS.map(col => {
+    const isActive = achSortKey === col.key && achSortDir !== null;
+    const arrow = isActive ? (achSortDir === 'asc' ? ' ↑' : ' ↓') : '';
+    const activeCls = isActive
+      ? 'text-sky-400 decoration-sky-400'
+      : 'text-slate-400 decoration-slate-500 hover:text-white';
+
+    return `
+      <th class="py-3.5 px-4 ${col.align} ${col.extraClass}">
+        <button
+          type="button"
+          onclick="toggleAchievementSort('${col.key}')"
+          class="underline underline-offset-4 transition cursor-pointer ${activeCls}"
+          title="Kliknutím seřadíte: vzestupně → sestupně → původní pořadí"
+        >${escapeHtml(col.label)}${arrow}</button>
+      </th>
+    `;
+  }).join('');
+}
+
+export function toggleAchievementSort(columnKey) {
+  if (achSortKey !== columnKey) {
+    achSortKey = columnKey;
+    achSortDir = 'asc';
+  } else if (achSortDir === 'asc') {
+    achSortDir = 'desc';
+  } else if (achSortDir === 'desc') {
+    achSortKey = null;
+    achSortDir = null;
+  } else {
+    achSortDir = 'asc';
+  }
+
+  renderAchievementsTable();
+}
+
 export function renderAchievementsTable() {
   const tbody = document.getElementById('achievements-table-body');
   if (!tbody) return;
 
+  renderTableHeader();
+
   const query = (document.getElementById('ach-search-input')?.value || '').toLowerCase().trim();
-  const sortBy = document.getElementById('ach-sort-select')?.value || 'hours';
 
   const totalHours = state.userGames.reduce((sum, g) => sum + Number(g.playtime_hours || 0), 0);
   const totalUnlocked = state.userGames.reduce((sum, g) => sum + Number(g.achievements_unlocked || 0), 0);
@@ -27,32 +93,44 @@ export function renderAchievementsTable() {
   document.getElementById('ach-stat-platinums').textContent = totalPlatinums;
   document.getElementById('ach-stat-hours').textContent = `${totalHours.toFixed(1)} h`;
 
-  let list = [...state.userGames];
+  let list = state.userGames.map((game, index) => ({ game, index }));
   if (query) {
-    list = list.filter(g => g.name.toLowerCase().includes(query));
+    list = list.filter(({ game }) => String(game.name || '').toLowerCase().includes(query));
   }
 
-  list.sort((a, b) => {
-    const aUnl = Number(a.achievements_unlocked || 0);
-    const bUnl = Number(b.achievements_unlocked || 0);
-    const aTot = Number(a.achievements_total || 0);
-    const bTot = Number(b.achievements_total || 0);
-    const aPct = aTot > 0 ? (aUnl / aTot) : 0;
-    const bPct = bTot > 0 ? (bUnl / bTot) : 0;
+  if (achSortKey && achSortDir) {
+    const dir = achSortDir === 'asc' ? 1 : -1;
 
-    if (sortBy === 'name') return a.name.localeCompare(b.name, 'cs');
-    if (sortBy === 'unlocked') return bUnl - aUnl;
-    if (sortBy === 'total') return bTot - aTot;
-    if (sortBy === 'percent') return bPct - aPct;
-    return Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0);
-  });
+    list.sort((entryA, entryB) => {
+      const a = entryA.game;
+      const b = entryB.game;
+      let cmp = 0;
+
+      if (achSortKey === 'name') {
+        cmp = String(a.name || '').localeCompare(String(b.name || ''), 'cs');
+      } else if (achSortKey === 'hours') {
+        cmp = Number(a.playtime_hours || 0) - Number(b.playtime_hours || 0);
+      } else if (achSortKey === 'unlocked') {
+        cmp = Number(a.achievements_unlocked || 0) - Number(b.achievements_unlocked || 0);
+      } else if (achSortKey === 'last_ach') {
+        cmp = getTimestamp(a.last_achievement_at) - getTimestamp(b.last_achievement_at);
+      } else if (achSortKey === 'percent') {
+        cmp = getPercent(a) - getPercent(b);
+      } else if (achSortKey === 'status') {
+        cmp = (a.is_platinum ? 1 : 0) - (b.is_platinum ? 1 : 0);
+      }
+
+      if (cmp !== 0) return cmp * dir;
+      return entryA.index - entryB.index;
+    });
+  }
 
   if (list.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-xs text-slate-400">Žádné hry k zobrazení.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = list.map(game => {
+  tbody.innerHTML = list.map(({ game }) => {
     const unlocked = Number(game.achievements_unlocked || 0);
     const total = Number(game.achievements_total || 0);
     const percent = total > 0 ? Math.round((unlocked / total) * 100) : (game.is_platinum ? 100 : 0);

@@ -431,7 +431,7 @@
           <h2 class="text-xl font-bold text-white flex items-center gap-2">
             <span>🏆</span> Přehled achievementů &amp; statistiky
           </h2>
-          <p class="text-xs text-slate-400 mt-0.5">Detailní seznam tvých her s postupem trofejí a odehraným časem</p>
+          <p class="text-xs text-slate-400 mt-0.5">Detailní seznam tvých her s postupem trofejí a odehraným časem (kliknutím na podtržený sloupec seřadíte)</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -442,15 +442,6 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
             </svg>
           </div>
-
-          <select id="ach-sort-select" onchange="renderAchievementsTable()"
-            class="px-3 py-2 bg-steam-surface border border-steam-border rounded-xl text-xs text-slate-200 focus:outline-none focus:border-sky-400">
-            <option value="hours">Řadit: Odehrané hodiny</option>
-            <option value="name">Řadit: Název (A–Z)</option>
-            <option value="unlocked">Řadit: Splněné achievementy</option>
-            <option value="total">Řadit: Celkem achievementů</option>
-            <option value="percent">Řadit: % dokončení</option>
-          </select>
         </div>
       </div>
 
@@ -477,13 +468,37 @@
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead>
-              <tr class="border-b border-steam-border bg-steam-bg/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                <th class="py-3.5 px-4">Hra</th>
-                <th class="py-3.5 px-4 text-right">Odehráno</th>
-                <th class="py-3.5 px-4 text-center">Achievementy</th>
-                <th class="py-3.5 px-4 text-center">Poslední ach.</th>
-                <th class="py-3.5 px-4 w-48">Postup</th>
-                <th class="py-3.5 px-4 text-right">Stav</th>
+              <tr id="achievements-table-head" class="border-b border-steam-border bg-steam-bg/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <th class="py-3.5 px-4">
+                  <button type="button" onclick="toggleAchievementSort('name')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Hra
+                  </button>
+                </th>
+                <th class="py-3.5 px-4 text-right">
+                  <button type="button" onclick="toggleAchievementSort('hours')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Odehráno
+                  </button>
+                </th>
+                <th class="py-3.5 px-4 text-center">
+                  <button type="button" onclick="toggleAchievementSort('unlocked')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Achievementy
+                  </button>
+                </th>
+                <th class="py-3.5 px-4 text-center">
+                  <button type="button" onclick="toggleAchievementSort('last_ach')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Poslední ach.
+                  </button>
+                </th>
+                <th class="py-3.5 px-4 w-48">
+                  <button type="button" onclick="toggleAchievementSort('percent')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Postup
+                  </button>
+                </th>
+                <th class="py-3.5 px-4 text-right">
+                  <button type="button" onclick="toggleAchievementSort('status')" class="underline underline-offset-4 decoration-slate-500 hover:text-white cursor-pointer">
+                    Stav
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody id="achievements-table-body" class="divide-y divide-steam-border/60 text-sm"></tbody>

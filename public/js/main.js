@@ -24,7 +24,7 @@ import {
   setMissingPreset,
   resetLibraryFilters
 } from './library.js';
-import { renderAchievementsTable } from './achievements.js';
+import { renderAchievementsTable, toggleAchievementSort } from './achievements.js';
 import {
   loadPartiesAndWorkspace,
   handleCreateParty,
@@ -135,6 +135,7 @@ window.setEstimateFilterMode = setEstimateFilterMode;
 window.setMissingPreset = setMissingPreset;
 window.resetLibraryFilters = resetLibraryFilters;
 window.renderAchievementsTable = renderAchievementsTable;
+window.toggleAchievementSort = toggleAchievementSort;
 window.switchPage = switchPage;
 window.goHome = goHome;
 
