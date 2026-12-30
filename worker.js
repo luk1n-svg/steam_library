@@ -72,8 +72,11 @@ export default {
     if (url.pathname === "/api/steam-achievements" && request.method === "POST") {
       try {
         const body = await request.json();
-        const steamId = body.steamId;
-        const appIds = Array.isArray(body.appIds) ? body.appIds.slice(0, 40) : [];
+        const steamId = String(body.steamId || "").trim();
+        const appIds = Array.isArray(body.appIds)
+          ? [...new Set(body.appIds.map(Number).filter(id => Number.isFinite(id) && id > 0))].slice(0, 40)
+          : [];
+        const includeDetails = body.includeDetails === true || (body.includeDetails !== false && appIds.length === 1);
         const apiKey = env.STEAM_API_KEY;
 
         if (!steamId || !apiKey || appIds.length === 0) {
@@ -81,39 +84,108 @@ export default {
         }
 
         const results = [];
-        const batchSize = 10;
+        const batchSize = includeDetails ? 4 : 10;
 
         for (let i = 0; i < appIds.length; i += batchSize) {
           const batch = appIds.slice(i, i + batchSize);
           const batchResults = await Promise.all(
             batch.map(async appId => {
               try {
-                const achRes = await fetch(
-                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}`
+                const playerPromise = fetch(
+                  `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?appid=${appId}&key=${apiKey}&steamid=${steamId}&l=czech`
                 );
+                const schemaPromise = includeDetails
+                  ? fetch(`https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid=${appId}&key=${apiKey}&l=czech`)
+                  : Promise.resolve(null);
+
+                const [achRes, schemaRes] = await Promise.all([playerPromise, schemaPromise]);
                 if (!achRes.ok) {
-                  return { app_id: appId, achievements_unlocked: 0, achievements_total: 0, last_achievement_at: null };
+                  return {
+                    app_id: appId,
+                    achievements_unlocked: 0,
+                    achievements_total: 0,
+                    last_achievement_at: null,
+                    ...(includeDetails ? { achievements: [] } : {})
+                  };
                 }
 
                 const achData = await achRes.json();
-                const achievements = achData?.playerstats?.achievements;
+                const playerAch = Array.isArray(achData?.playerstats?.achievements)
+                  ? achData.playerstats.achievements
+                  : [];
 
-                if (Array.isArray(achievements) && achievements.length > 0) {
-                  const unlockedList = achievements.filter(a => a.achieved === 1);
-                  const maxUnlockTime = unlockedList.reduce((max, a) => {
-                    const ts = Number(a.unlocktime || 0);
-                    return ts > max ? ts : max;
-                  }, 0);
+                if (!includeDetails) {
+                  if (playerAch.length > 0) {
+                    const unlockedList = playerAch.filter(a => Number(a.achieved) === 1);
+                    const maxUnlockTime = unlockedList.reduce((max, a) => {
+                      const ts = Number(a.unlocktime || 0);
+                      return ts > max ? ts : max;
+                    }, 0);
 
-                  return {
-                    app_id: appId,
-                    achievements_total: achievements.length,
-                    achievements_unlocked: unlockedList.length,
-                    last_achievement_at: maxUnlockTime > 0 ? new Date(maxUnlockTime * 1000).toISOString() : null,
-                  };
+                    return {
+                      app_id: appId,
+                      achievements_total: playerAch.length,
+                      achievements_unlocked: unlockedList.length,
+                      last_achievement_at: maxUnlockTime > 0 ? new Date(maxUnlockTime * 1000).toISOString() : null,
+                    };
+                  }
+                  return { app_id: appId, achievements_unlocked: 0, achievements_total: 0, last_achievement_at: null };
                 }
+
+                const schemaJson = schemaRes && schemaRes.ok ? await schemaRes.json().catch(() => null) : null;
+                const schemaAch = Array.isArray(schemaJson?.game?.availableGameStats?.achievements)
+                  ? schemaJson.game.availableGameStats.achievements
+                  : [];
+
+                const schemaMap = new Map(schemaAch.map(item => [item.name, item]));
+                const playerMap = new Map(playerAch.map(item => [item.apiname, item]));
+                const allKeys = new Set([...schemaMap.keys(), ...playerMap.keys()]);
+
+                const merged = [];
+                for (const apiName of allKeys) {
+                  const s = schemaMap.get(apiName) || {};
+                  const p = playerMap.get(apiName) || {};
+                  const unlocked = Number(p.achieved) === 1;
+                  const unlockTime = Number(p.unlocktime || 0);
+
+                  merged.push({
+                    api_name: apiName,
+                    name: p.name || s.displayName || apiName,
+                    description: p.description || s.description || "",
+                    hidden: Number(s.hidden || 0) === 1,
+                    icon: unlocked ? (s.icon || s.icongray || "") : (s.icongray || s.icon || ""),
+                    unlocked,
+                    unlock_time: unlockTime,
+                    unlocked_at: unlockTime > 0 ? new Date(unlockTime * 1000).toISOString() : null,
+                  });
+                }
+
+                merged.sort((a, b) => {
+                  if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+                  if (a.unlocked && b.unlocked) return b.unlock_time - a.unlock_time;
+                  return a.name.localeCompare(b.name, "cs");
+                });
+
+                const unlockedCount = merged.filter(a => a.unlocked).length;
+                const maxTs = merged.reduce((m, a) => (a.unlock_time > m ? a.unlock_time : m), 0);
+
+                return {
+                  app_id: appId,
+                  game_name: schemaJson?.game?.gameName || achData?.playerstats?.gameName || "",
+                  achievements_total: merged.length,
+                  achievements_unlocked: unlockedCount,
+                  last_achievement_at: maxTs > 0 ? new Date(maxTs * 1000).toISOString() : null,
+                  achievements: merged,
+                };
               } catch (_) {}
-              return { app_id: appId, achievements_unlocked: 0, achievements_total: 0, last_achievement_at: null };
+
+              return {
+                app_id: appId,
+                achievements_unlocked: 0,
+                achievements_total: 0,
+                last_achievement_at: null,
+                ...(includeDetails ? { achievements: [] } : {})
+              };
             })
           );
           results.push(...batchResults);

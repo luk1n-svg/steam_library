@@ -172,7 +172,7 @@ export function renderDetailAchievements(achievements) {
     const hasActiveFilter = filterMode !== 'all' || Boolean(query);
     const message = totalBeforeFilter > 0 && hasActiveFilter
       ? 'Žádné achievementy neodpovídají filtru.'
-      : 'Detailní seznam achievementů není z API /api/steam-achievements k dispozici (vrací se jen souhrnné počty).';
+      : 'Detailní seznam achievementů není k dispozici (hra nemusí mít veřejné statistiky nebo nemá achievementy).';
     listEl.innerHTML =
       `<div class="p-5 text-center text-xs text-slate-400 bg-steam-bg/60 border border-steam-border rounded-xl">${escapeHtml(message)}</div>`;
     return;
@@ -187,7 +187,7 @@ export function renderDetailAchievements(achievements) {
       : (ach.icongray || ach.icon || '');
     const unlockDate = ach.unlocktime
       ? formatDateCs(typeof ach.unlocktime === 'number' ? ach.unlocktime * 1000 : ach.unlocktime)
-      : '';
+      : (ach.unlocked_at ? formatDateCs(ach.unlocked_at) : '');
 
     return `
       <div class="flex items-center gap-3.5 p-3 rounded-xl border ${
@@ -305,7 +305,7 @@ export async function refreshGameAchievements() {
     const res = await fetch('/api/steam-achievements', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ steamId, appIds: [appId] })
+      body: JSON.stringify({ steamId, appIds: [appId], includeDetails: true })
     });
 
     if (!res.ok) {
@@ -314,7 +314,24 @@ export async function refreshGameAchievements() {
     }
 
     const data = await res.json();
-    const { achievements, entry } = extractAchievementsPayload(data, appId);
+    let { achievements, entry } = extractAchievementsPayload(data, appId);
+
+    if (achievements.length === 0) {
+      const fallbackRes = await fetch('/api/steam-game-achievements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ steamId, appId })
+      });
+
+      if (fallbackRes.ok) {
+        const fallbackData = await fallbackRes.json().catch(() => null);
+        const extracted = extractAchievementsPayload(fallbackData, appId);
+        if (extracted.achievements.length > 0) {
+          achievements = extracted.achievements;
+          entry = extracted.entry || fallbackData;
+        }
+      }
+    }
 
     if (entry) {
       const total = Number(entry.achievements_total ?? achievements.length ?? game.achievements_total ?? 0);
