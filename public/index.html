@@ -234,7 +234,6 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
             <h2 id="current-view-title" class="text-xl font-bold text-white">Všechny hry</h2>
-            <p id="current-view-subtitle" class="text-xs text-slate-400 mt-0.5">Kompletní přehled tvé naimportované knihovny</p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -432,7 +431,6 @@
           <h2 class="text-xl font-bold text-white flex items-center gap-2">
             <span>🏆</span> Přehled achievementů &amp; statistiky
           </h2>
-          <p class="text-xs text-slate-400 mt-0.5">Detailní seznam tvých her s postupem trofejí a odehraným časem (kliknutím na podtržený sloupec seřadíte)</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -552,7 +550,6 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-steam-border">
             <div>
               <h3 class="text-base font-bold text-white">Sdílené kooperační seznamy</h3>
-              <p class="text-xs text-slate-400">Všichni členové party mohou přidávat hry, přepočítat AI odhady a obnovovat achievementy</p>
             </div>
 
             <form onsubmit="handleCreateSharedList(event)" class="flex items-center gap-2">
@@ -857,7 +854,6 @@
         <div class="bg-steam-bg/80 border border-steam-border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div class="text-xs font-semibold text-white">Vlastní odhad času na 100 % (celkem hodin)</div>
-            <div class="text-[11px] text-slate-400">Přepíše AI/fallback odhad (např. 140 pro AC Valhalla). Prázdné = zrušit.</div>
           </div>
           <div class="flex items-center gap-2">
             <input type="number" id="detail-custom-hours-input" min="1" max="5000" step="1" placeholder="např. 140"
@@ -891,7 +887,6 @@
       <div>
         <h2 class="text-xl font-extrabold text-white flex items-center gap-2"><span>📊</span> Steam Souhrn / Replay</h2>
         <p class="text-xs text-slate-400 mt-0.5">
-          Přehled žánrů, podíl času a snímky období. Poznámka: Steam Web API neposkytuje oficiální měsíční telemetrii ze stránky s.team/y26, proto se časové filtry opírají o data posledních achievementů a uložené snímky.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
