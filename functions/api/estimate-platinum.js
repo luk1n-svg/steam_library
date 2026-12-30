@@ -1,3 +1,5 @@
+const GEMINI_TIMEOUT_MS = 18000;
+
 export async function onRequestPost(context) {
   const { request, env } = context;
 
@@ -22,7 +24,7 @@ export async function onRequestPost(context) {
     const gameName = String(body?.gameName || '').trim();
 
     if (!gameName) {
-      return jsonResponse({ error: 'Chybí gameName', source: 'fallback' }, 400);
+      return jsonResponse({ error: 'Chybí gameName', source: 'fallback', groundingSources: [] }, 400);
     }
 
     const apiKey = env?.GEMINI_API_KEY;
@@ -31,7 +33,8 @@ export async function onRequestPost(context) {
         {
           error: 'Chybí GEMINI_API_KEY v prostředí Cloudflare.',
           code: 'MISSING_GEMINI_API_KEY',
-          source: 'fallback'
+          source: 'fallback',
+          groundingSources: []
         },
         500
       );
@@ -55,17 +58,26 @@ export async function onRequestPost(context) {
       `If the game has no reliable completionist data, return {"hours": null, "source": "fallback", "range_found": null, "note": "Nenalezen spolehlivý odhad"}.`
     ].join('\n');
 
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: {
-          temperature: 0.1
-        }
-      })
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+    let geminiRes;
+    try {
+      geminiRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.1
+          }
+        })
+      });
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!geminiRes.ok) {
       const errText = await geminiRes.text().catch(() => '');
@@ -73,7 +85,8 @@ export async function onRequestPost(context) {
         {
           error: `Gemini API chyba (${geminiRes.status})`,
           detail: errText.slice(0, 300),
-          source: 'fallback'
+          source: 'fallback',
+          groundingSources: []
         },
         502
       );
@@ -81,13 +94,23 @@ export async function onRequestPost(context) {
 
     const geminiData = await geminiRes.json();
     const candidate = geminiData?.candidates?.[0];
+    const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
+    const groundingSources = [
+      ...new Set(
+        groundingChunks
+          .map((ch) => ch?.web?.uri || ch?.retrievedContext?.uri || '')
+          .map((u) => String(u).trim())
+          .filter(Boolean)
+      )
+    ];
+
     const rawText = (candidate?.content?.parts || [])
-      .map(p => (typeof p?.text === 'string' ? p.text : ''))
+      .map((p) => (typeof p?.text === 'string' ? p.text : ''))
       .join('\n')
       .trim();
 
     if (!rawText) {
-      return jsonResponse({ error: 'Prázdná odpověď z Gemini', source: 'fallback' }, 502);
+      return jsonResponse({ error: 'Prázdná odpověď z Gemini', source: 'fallback', groundingSources }, 502);
     }
 
     const cleaned = rawText
@@ -98,7 +121,12 @@ export async function onRequestPost(context) {
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return jsonResponse(
-        { error: 'Odpověď neobsahuje validní JSON objekt', raw: cleaned.slice(0, 200), source: 'fallback' },
+        {
+          error: 'Odpověď neobsahuje validní JSON objekt',
+          raw: cleaned.slice(0, 200),
+          source: 'fallback',
+          groundingSources
+        },
         502
       );
     }
@@ -108,20 +136,15 @@ export async function onRequestPost(context) {
       parsed = JSON.parse(jsonMatch[0]);
     } catch {
       return jsonResponse(
-        { error: 'Nepodařilo se zparsovat JSON z Gemini', raw: jsonMatch[0].slice(0, 200), source: 'fallback' },
+        {
+          error: 'Nepodařilo se zparsovat JSON z Gemini',
+          raw: jsonMatch[0].slice(0, 200),
+          source: 'fallback',
+          groundingSources
+        },
         502
       );
     }
-
-    const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
-    const groundingSources = [
-      ...new Set(
-        groundingChunks
-          .map(ch => ch?.web?.uri || ch?.retrievedContext?.uri || '')
-          .map(u => String(u).trim())
-          .filter(Boolean)
-      )
-    ];
 
     const rawHours = Number(parsed?.hours ?? parsed?.completionist_hours ?? parsed?.hours_100);
     if (!Number.isFinite(rawHours) || rawHours <= 0 || rawHours > 5000) {
@@ -131,7 +154,7 @@ export async function onRequestPost(context) {
           hours: null,
           source: 'fallback',
           range_found: null,
-          note: String(parsed?.note || 'Nenalezen spolehlivý odhad'),
+          note: String(parsed?.note || 'Nenalezen spolehlivý odhad').slice(0, 120),
           groundingSources
         },
         200
@@ -141,7 +164,7 @@ export async function onRequestPost(context) {
     const hours = Math.round(rawHours * 2) / 2;
     const source = String(parsed?.source || '').trim() || 'Gemini Search';
     const rangeFound = String(parsed?.range_found || '').trim() || `~${hours} h`;
-    const note = String(parsed?.note || '').trim().slice(0, 160);
+    const note = String(parsed?.note || '').trim().slice(0, 120);
 
     return jsonResponse({
       appId: appId || null,
@@ -154,12 +177,14 @@ export async function onRequestPost(context) {
       groundingSources
     });
   } catch (err) {
+    const isTimeout = err?.name === 'AbortError';
     return jsonResponse(
       {
-        error: err?.message || 'Neočekávaná chyba serveru',
-        source: 'fallback'
+        error: isTimeout ? 'Vypršel časový limit při volání Gemini API' : (err?.message || 'Neočekávaná chyba serveru'),
+        source: 'fallback',
+        groundingSources: []
       },
-      500
+      isTimeout ? 504 : 500
     );
   }
 }
