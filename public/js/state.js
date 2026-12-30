@@ -119,6 +119,12 @@ function isMissingColumnError(error) {
   return error?.code === '42703' || msg.includes('column') || msg.includes('schema cache');
 }
 
+function formatFallbackRange(hours) {
+  if (!Number.isFinite(hours) || hours <= 0) return '';
+  const rounded = hours < 10 ? Number(hours.toFixed(1)) : Math.round(hours);
+  return `~${rounded} h`;
+}
+
 export async function loadAiEstimates() {
   const localMeta = readLocalAiMeta();
   let data = null;
@@ -154,10 +160,12 @@ export async function loadAiEstimates() {
     const version = row.cache_version || fallback.version || AI_ESTIMATE_CACHE_VERSION;
     if (version !== AI_ESTIMATE_CACHE_VERSION) return;
 
+    const rawRange = String(row.range_found ?? fallback.rangeFound ?? '').trim();
+
     const metaEntry = {
       version,
       source: row.source ?? fallback.source ?? '',
-      rangeFound: row.range_found ?? fallback.rangeFound ?? '',
+      rangeFound: rawRange || formatFallbackRange(val),
       note: row.note ?? fallback.note ?? '',
       groundingSources: row.grounding_sources
         ? normalizeGroundingSources(row.grounding_sources)
@@ -220,12 +228,14 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
 
     const groundingSources = normalizeGroundingSources(data?.groundingSources);
     const updatedAt = new Date().toISOString();
+    const cleanedRange = String(data?.range_found || '').trim();
+    const rangeFound = cleanedRange || formatFallbackRange(hours);
 
     const metaEntry = {
       version: AI_ESTIMATE_CACHE_VERSION,
-      source: data?.source || '',
-      rangeFound: data?.range_found || '',
-      note: data?.note || '',
+      source: String(data?.source || '').trim(),
+      rangeFound,
+      note: String(data?.note || '').trim(),
       groundingSources,
       updatedAt
     };
@@ -255,7 +265,8 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
       .upsert(fullPayload, { onConflict: 'app_id' });
 
     if (upsertErr && isMissingColumnError(upsertErr)) {
-      await supabaseClient
+      console.warn('[AI Estimate] Chybí sloupce metadat v Supabase, ukládám jen základní odhad:', upsertErr.message);
+      const { error: legacyErr } = await supabaseClient
         .from('game_ai_estimates')
         .upsert(
           {
@@ -265,8 +276,11 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
           },
           { onConflict: 'app_id' }
         );
+      if (legacyErr) {
+        console.error('[AI Estimate] Chyba při legacy upsertu:', numericAppId, legacyErr.message);
+      }
     } else if (upsertErr) {
-      console.warn('[AI Estimate] Nepodařilo se uložit metadata do Supabase:', upsertErr.message);
+      console.error('[AI Estimate] Chyba při ukládání metadat do Supabase:', numericAppId, upsertErr.message, fullPayload);
     }
 
     return hours;
