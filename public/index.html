@@ -230,7 +230,7 @@
       </aside>
 
       <main class="flex-1 min-w-0">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
             <h2 id="current-view-title" class="text-xl font-bold text-white">Všechny hry</h2>
             <p id="current-view-subtitle" class="text-xs text-slate-400 mt-0.5">Kompletní přehled tvé naimportované knihovny</p>
@@ -259,24 +259,117 @@
               <option value="name">Název (A–Z)</option>
               <option value="platinum">Vyplatinované první</option>
               <option value="rating">Nejvyšší hodnocení</option>
+              <option value="percent_desc">% dokončení (nejvyšší)</option>
+              <option value="percent_asc">% dokončení (nejnižší)</option>
+              <option value="ach_total_desc">Počet achievementů (nejvíce)</option>
+              <option value="closest_platinum">Nejbližší platina (nejméně chybí)</option>
+              <option value="eta_asc">Nejrychlejší dokončení (AI/vlastní)</option>
+              <option value="ratio_asc">Nejlepší poměr času (h / chybí)</option>
+              <option value="last_ach_desc">Poslední achievement</option>
             </select>
           </div>
         </div>
 
-<!-- PROGRESS BAR PRO HROMADNÝ PŘEPOČET AI ODHADŮ -->
-<div id="bulk-estimate-progress" class="hidden mb-6 bg-steam-surface border border-sky-500/35 rounded-2xl p-4 shadow-lg">
-  <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-    <div class="flex items-center gap-2 min-w-0">
-      <span class="inline-block w-3.5 h-3.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
-      <span id="bulk-estimate-label" class="text-xs font-semibold text-white truncate">Připravuji přepočet...</span>
-    </div>
-    <span id="bulk-estimate-count" class="text-xs font-mono text-sky-400 shrink-0">0 / 0 (0 %)</span>
-  </div>
-  <div class="w-full h-2.5 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
-    <div id="bulk-estimate-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
-  </div>
-  <div id="bulk-estimate-remaining" class="text-[11px] text-slate-400 mt-1.5">Zbývá: 0 her</div>
-</div>
+        <!-- KONTEXTOVÁ LIŠTA FILTRŮ PODLE POHLEDU -->
+        <div id="library-filters-bar" class="mb-5 bg-steam-surface/90 border border-steam-border rounded-2xl p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5" id="filter-platinum-group">
+              <span class="text-[11px] font-semibold text-slate-400 mr-1">Platina:</span>
+              <button type="button" data-plat-mode="all" onclick="setPlatinumFilterMode('all')"
+                class="plat-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer">
+                Vše
+              </button>
+              <button type="button" data-plat-mode="hide_platinum" onclick="setPlatinumFilterMode('hide_platinum')"
+                class="plat-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Skrýt vyplatinované
+              </button>
+              <button type="button" data-plat-mode="only_platinum" onclick="setPlatinumFilterMode('only_platinum')"
+                class="plat-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Skrýt nevyplatinované
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+              <span id="library-visible-counter" class="text-[11px] font-mono text-slate-400">Zobrazeno 0 z 0</span>
+              <button type="button" onclick="resetLibraryFilters()"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg hover:bg-steam-hover text-sky-400 border border-steam-border cursor-pointer">
+                Reset filtrů
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-steam-border/70">
+            <div class="flex flex-wrap items-center gap-1.5" id="filter-progress-group">
+              <span class="text-[11px] font-semibold text-slate-400 mr-1">Postup:</span>
+              <button type="button" data-prog-mode="all" onclick="setProgressFilterMode('all')"
+                class="prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer">
+                Vše
+              </button>
+              <button type="button" data-prog-mode="started" onclick="setProgressFilterMode('started')"
+                class="prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Rozjeté (&gt; 0 %)
+              </button>
+              <button type="button" data-prog-mode="near_done" onclick="setProgressFilterMode('near_done')"
+                class="prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Těsně před cílem (≥ 80 %)
+              </button>
+              <button type="button" data-prog-mode="unplayed" onclick="setProgressFilterMode('unplayed')"
+                class="prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Nehrané (0 h)
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 ml-auto" id="filter-missing-group">
+              <span class="text-[11px] font-semibold text-slate-400">Chybí ach.:</span>
+              <select id="filter-missing-select" onchange="setMissingPreset(this.value)"
+                class="px-2.5 py-1 bg-steam-bg border border-steam-border rounded-lg text-[11px] text-slate-200 focus:outline-none focus:border-sky-400">
+                <option value="all">Libovolně</option>
+                <option value="5">≤ 5</option>
+                <option value="15">≤ 15</option>
+                <option value="50">≤ 50</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="filter-estimate-row" class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-steam-border/70">
+            <span class="text-[11px] font-semibold text-slate-400 mr-1">Odhady:</span>
+            <button type="button" data-est-mode="all" onclick="setEstimateFilterMode('all')"
+              class="est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer">
+              Vše
+            </button>
+            <button type="button" data-est-mode="has_estimate" onclick="setEstimateFilterMode('has_estimate')"
+              class="est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+              Jen s odhadem
+            </button>
+            <button type="button" data-est-mode="no_estimate" onclick="setEstimateFilterMode('no_estimate')"
+              class="est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+              Bez odhadu
+            </button>
+            <button type="button" data-est-mode="short_eta" onclick="setEstimateFilterMode('short_eta')"
+              class="est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+              Krátké (≤ 10 h)
+            </button>
+            <button type="button" data-est-mode="custom" onclick="setEstimateFilterMode('custom')"
+              class="est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+              Vlastní čas
+            </button>
+          </div>
+        </div>
+
+        <!-- PROGRESS BAR PRO HROMADNÝ PŘEPOČET AI ODHADŮ -->
+        <div id="bulk-estimate-progress" class="hidden mb-6 bg-steam-surface border border-sky-500/35 rounded-2xl p-4 shadow-lg">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="inline-block w-3.5 h-3.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
+              <span id="bulk-estimate-label" class="text-xs font-semibold text-white truncate">Připravuji přepočet...</span>
+            </div>
+            <span id="bulk-estimate-count" class="text-xs font-mono text-sky-400 shrink-0">0 / 0 (0 %)</span>
+          </div>
+          <div class="w-full h-2.5 bg-steam-bg rounded-full overflow-hidden border border-steam-border">
+            <div id="bulk-estimate-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div id="bulk-estimate-remaining" class="text-[11px] text-slate-400 mt-1.5">Zbývá: 0 her</div>
+        </div>
 
         <!-- SOUHRN PRO VLASTNÍ SEZNAMY (např. Chci vyplatinovat) -->
         <div id="list-summary-banner" class="hidden mb-6 bg-gradient-to-r from-steam-surface to-sky-950/30 border border-sky-500/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg">
@@ -465,6 +558,34 @@
               + Přidat hru do seznamu
             </button>
           </form>
+
+          <!-- FILTRY A ŘAZENÍ NAD SDÍLENÝMI Hrami -->
+          <div id="shared-games-toolbar" class="hidden flex flex-wrap items-center justify-between gap-2 bg-steam-bg/70 border border-steam-border rounded-xl px-3 py-2.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-party-filter="all" onclick="setPartyGameFilter('all')"
+                class="party-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer">
+                Vše
+              </button>
+              <button type="button" data-party-filter="no_platinum" onclick="setPartyGameFilter('no_platinum')"
+                class="party-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-surface text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Nikdo nemá 100 %
+              </button>
+              <button type="button" data-party-filter="started_by_any" onclick="setPartyGameFilter('started_by_any')"
+                class="party-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-surface text-slate-300 border border-steam-border hover:text-white cursor-pointer">
+                Alespoň jeden rozjel
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="shared-games-counter" class="text-[11px] font-mono text-slate-400"></span>
+              <select id="shared-games-sort" onchange="setPartyGameSort(this.value)"
+                class="px-2.5 py-1 bg-steam-surface border border-steam-border rounded-lg text-[11px] text-slate-200 focus:outline-none focus:border-sky-400">
+                <option value="order">Pořadí v seznamu</option>
+                <option value="eta_asc">Nejnižší součet zbývajících hodin</option>
+                <option value="name">Název (A–Z)</option>
+                <option value="status">Stav</option>
+              </select>
+            </div>
+          </div>
 
           <div id="shared-games-list" class="space-y-4"></div>
         </div>

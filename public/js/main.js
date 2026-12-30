@@ -1,6 +1,7 @@
 import { initAuth, switchAuthTab, handleAuthSubmit, handleLogout } from './auth.js';
 import { openProfileModal, closeProfileModal, toggleProfileEdit, handleSaveProfile } from './profile.js';
 import {
+  loadUserData,
   togglePlatinum,
   openNoteModal,
   closeNoteModal,
@@ -16,7 +17,12 @@ import {
   selectFilter,
   renderGames,
   handleRefreshAllEstimates,
-  handleRefreshWishlistEstimates
+  handleRefreshWishlistEstimates,
+  setPlatinumFilterMode,
+  setProgressFilterMode,
+  setEstimateFilterMode,
+  setMissingPreset,
+  resetLibraryFilters
 } from './library.js';
 import { renderAchievementsTable } from './achievements.js';
 import {
@@ -31,7 +37,9 @@ import {
   handleUpdateSharedItem,
   handleDeleteSharedItem,
   openPublicProfileModal,
-  closePublicProfileModal
+  closePublicProfileModal,
+  setPartyGameFilter,
+  setPartyGameSort
 } from './party.js';
 import { renderReplayView, setReplayPeriod, setRadarMetric, syncReplayGenres, saveReplaySnapshot } from './replay.js';
 import './state.js';
@@ -113,6 +121,11 @@ window.selectFilter = selectFilter;
 window.renderGames = renderGames;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
+window.setPlatinumFilterMode = setPlatinumFilterMode;
+window.setProgressFilterMode = setProgressFilterMode;
+window.setEstimateFilterMode = setEstimateFilterMode;
+window.setMissingPreset = setMissingPreset;
+window.resetLibraryFilters = resetLibraryFilters;
 window.renderAchievementsTable = renderAchievementsTable;
 window.switchPage = switchPage;
 window.goHome = goHome;
@@ -131,13 +144,13 @@ window.selectSharedList = selectSharedList;
 window.handleAddGameToSharedList = handleAddGameToSharedList;
 window.handleUpdateSharedItem = handleUpdateSharedItem;
 window.handleDeleteSharedItem = handleDeleteSharedItem;
+window.setPartyGameFilter = setPartyGameFilter;
+window.setPartyGameSort = setPartyGameSort;
 
 window.addEventListener('DOMContentLoaded', async () => {
   await initAuth();
   const appScreen = document.getElementById('app-screen');
   if (appScreen && !appScreen.classList.contains('hidden')) {
-    if (typeof window.loadUserData === 'function') {
-      await window.loadUserData();
-    }
+    await loadUserData();
   }
 });

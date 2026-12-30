@@ -10,6 +10,154 @@ import { getActiveSession } from './auth.js';
 
 let isBulkEstimating = false;
 
+const FILTER_STORAGE_KEY = 'tc_library_filters_v1';
+
+const DEFAULT_VIEW_FILTERS = {
+  platinumMode: 'all', // 'all' | 'hide_platinum' | 'only_platinum'
+  progressMode: 'all', // 'all' | 'started' | 'near_done' | 'unplayed'
+  estimateMode: 'all', // 'all' | 'has_estimate' | 'no_estimate' | 'short_eta' | 'custom'
+  missingMax: 'all',   // 'all' | '5' | '15' | '50'
+  sort: 'hours'
+};
+
+function getViewBucketKey(filter = state.activeFilter) {
+  if (filter === 'platinum') return 'platinum';
+  if (typeof filter === 'string' && filter.startsWith('list:')) return 'custom_list';
+  return 'all';
+}
+
+function readAllSavedFilters() {
+  try {
+    const raw = localStorage.getItem(FILTER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAllSavedFilters(map) {
+  try {
+    localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignorovat chyby storage
+  }
+}
+
+function getActiveViewFilters() {
+  const bucket = getViewBucketKey();
+  const saved = readAllSavedFilters()[bucket] || {};
+  const merged = { ...DEFAULT_VIEW_FILTERS, ...saved };
+
+  if (bucket === 'platinum') {
+    merged.platinumMode = 'only_platinum';
+  }
+  return merged;
+}
+
+function setActiveViewFilters(patch) {
+  const bucket = getViewBucketKey();
+  const all = readAllSavedFilters();
+  const current = { ...DEFAULT_VIEW_FILTERS, ...(all[bucket] || {}), ...patch };
+  if (bucket === 'platinum') {
+    current.platinumMode = 'only_platinum';
+  }
+  all[bucket] = current;
+  writeAllSavedFilters(all);
+}
+
+function syncFilterToolbarUI() {
+  const bucket = getViewBucketKey();
+  const cfg = getActiveViewFilters();
+
+  const platGroup = document.getElementById('filter-platinum-group');
+  if (platGroup) {
+    platGroup.classList.toggle('hidden', bucket === 'platinum');
+  }
+
+  const estRow = document.getElementById('filter-estimate-row');
+  if (estRow) {
+    estRow.classList.toggle('hidden', bucket === 'platinum');
+  }
+
+  document.querySelectorAll('.plat-filter-btn').forEach(btn => {
+    const active = btn.dataset.platMode === cfg.platinumMode;
+    btn.className = active
+      ? 'plat-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+      : 'plat-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer';
+  });
+
+  document.querySelectorAll('.prog-filter-btn').forEach(btn => {
+    const active = btn.dataset.progMode === cfg.progressMode;
+    btn.className = active
+      ? 'prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+      : 'prog-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer';
+  });
+
+  document.querySelectorAll('.est-filter-btn').forEach(btn => {
+    const active = btn.dataset.estMode === cfg.estimateMode;
+    btn.className = active
+      ? 'est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+      : 'est-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-bg text-slate-300 border border-steam-border hover:text-white cursor-pointer';
+  });
+
+  const missingSelect = document.getElementById('filter-missing-select');
+  if (missingSelect) missingSelect.value = cfg.missingMax;
+
+  const sortSelect = document.getElementById('sort-select');
+  if (sortSelect && cfg.sort) sortSelect.value = cfg.sort;
+}
+
+export function setPlatinumFilterMode(mode) {
+  setActiveViewFilters({ platinumMode: mode });
+  syncFilterToolbarUI();
+  renderGames();
+}
+
+export function setProgressFilterMode(mode) {
+  setActiveViewFilters({ progressMode: mode });
+  syncFilterToolbarUI();
+  renderGames();
+}
+
+export function setEstimateFilterMode(mode) {
+  setActiveViewFilters({ estimateMode: mode });
+  syncFilterToolbarUI();
+  renderGames();
+}
+
+export function setMissingPreset(value) {
+  setActiveViewFilters({ missingMax: value || 'all' });
+  renderGames();
+}
+
+export function resetLibraryFilters() {
+  const bucket = getViewBucketKey();
+  const all = readAllSavedFilters();
+  delete all[bucket];
+  writeAllSavedFilters(all);
+
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) searchInput.value = '';
+
+  syncFilterToolbarUI();
+  renderGames();
+  showToast('Filtry pro tento pohled byly resetovány.', 'info');
+}
+
+function getGameCompletionPercent(game) {
+  const unlocked = Number(game.achievements_unlocked || 0);
+  const total = Number(game.achievements_total || 0);
+  if (total > 0) return (unlocked / total) * 100;
+  return game.is_platinum ? 100 : 0;
+}
+
+function getMissingAchievementsCount(game) {
+  if (game.is_platinum) return 0;
+  const unlocked = Number(game.achievements_unlocked || 0);
+  const total = Number(game.achievements_total || 0);
+  return total > unlocked ? (total - unlocked) : 0;
+}
+
 function getCustomHoursStorageKey(userId = state.currentUser?.id) {
   return `tc_custom_platinum_hours_${userId || 'anon'}`;
 }
@@ -128,6 +276,7 @@ export async function loadUserData() {
 
     updateStats();
     renderCustomListsNav();
+    syncFilterToolbarUI();
     renderGames();
   } catch (err) {
     showToast('Chyba při načítání knihovny: ' + (err?.message || err), 'error');
@@ -199,6 +348,7 @@ export function selectFilter(filter) {
   }
 
   renderCustomListsNav();
+  syncFilterToolbarUI();
   renderGames();
 }
 
@@ -232,7 +382,7 @@ function updateListSummaryBanner(gamesToRender) {
   });
 
   document.getElementById('list-summary-subtitle').textContent =
-    `Součet pro ${gamesToRender.length} her v seznamu (${gamesWithEst} s odhadem)`;
+    `Součet pro ${gamesToRender.length} zobrazených her (${gamesWithEst} s odhadem)`;
   document.getElementById('list-summary-hours').textContent =
     gamesWithEst > 0 ? `~${totalHours < 10 ? totalHours.toFixed(1) : Math.round(totalHours)} h` : '—';
   document.getElementById('list-summary-missing').textContent = String(totalMissing);
@@ -242,18 +392,59 @@ export function renderGames() {
   const grid = document.getElementById('games-grid');
   const emptyState = document.getElementById('empty-state');
   const search = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
-  const sort = document.getElementById('sort-select')?.value || 'hours';
+  const sortSelect = document.getElementById('sort-select');
+  const sort = sortSelect?.value || 'hours';
 
-  let list = [...state.userGames];
+  setActiveViewFilters({ sort });
+
+  let baseList = [...state.userGames];
 
   if (state.activeFilter === 'platinum') {
-    list = list.filter(g => g.is_platinum);
+    baseList = baseList.filter(g => g.is_platinum);
   } else if (typeof state.activeFilter === 'string' && state.activeFilter.startsWith('list:')) {
     const listId = state.activeFilter.replace('list:', '');
     const appIdsInList = new Set(
       state.listItems.filter(i => i.list_id === listId).map(i => Number(i.app_id))
     );
-    list = list.filter(g => appIdsInList.has(Number(g.app_id)));
+    baseList = baseList.filter(g => appIdsInList.has(Number(g.app_id)));
+  }
+
+  const bucket = getViewBucketKey();
+  const cfg = getActiveViewFilters();
+
+  let list = [...baseList];
+
+  if (bucket !== 'platinum') {
+    if (cfg.platinumMode === 'hide_platinum') {
+      list = list.filter(g => !g.is_platinum);
+    } else if (cfg.platinumMode === 'only_platinum') {
+      list = list.filter(g => g.is_platinum);
+    }
+  }
+
+  if (cfg.progressMode === 'started') {
+    list = list.filter(g => !g.is_platinum && getGameCompletionPercent(g) > 0);
+  } else if (cfg.progressMode === 'near_done') {
+    list = list.filter(g => !g.is_platinum && getGameCompletionPercent(g) >= 80);
+  } else if (cfg.progressMode === 'unplayed') {
+    list = list.filter(g => Number(g.playtime_hours || 0) === 0);
+  }
+
+  if (cfg.missingMax !== 'all') {
+    const maxMissing = Number(cfg.missingMax);
+    list = list.filter(g => !g.is_platinum && Number(g.achievements_total || 0) > 0 && getMissingAchievementsCount(g) <= maxMissing);
+  }
+
+  if (bucket !== 'platinum' && cfg.estimateMode !== 'all') {
+    list = list.filter(g => {
+      if (g.is_platinum) return false;
+      const est = getEffectiveEstimate(g);
+      if (cfg.estimateMode === 'has_estimate') return est.status === 'ok';
+      if (cfg.estimateMode === 'no_estimate') return est.status !== 'ok';
+      if (cfg.estimateMode === 'short_eta') return est.status === 'ok' && Number(est.hours) <= 10;
+      if (cfg.estimateMode === 'custom') return est.source === 'custom';
+      return true;
+    });
   }
 
   if (search) {
@@ -262,10 +453,44 @@ export function renderGames() {
 
   list.sort((a, b) => {
     if (sort === 'name') return (a.name || '').localeCompare(b.name || '', 'cs');
-    if (sort === 'platinum') return (b.is_platinum ? 1 : 0) - (a.is_platinum ? 1 : 0) || (b.playtime_hours - a.playtime_hours);
-    if (sort === 'rating') return (Number(b.rating || 0) - Number(a.rating || 0)) || (b.playtime_hours - a.playtime_hours);
+    if (sort === 'platinum') return (b.is_platinum ? 1 : 0) - (a.is_platinum ? 1 : 0) || (Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0));
+    if (sort === 'rating') return (Number(b.rating || 0) - Number(a.rating || 0)) || (Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0));
+    if (sort === 'percent_desc') return getGameCompletionPercent(b) - getGameCompletionPercent(a) || (Number(b.achievements_total || 0) - Number(a.achievements_total || 0));
+    if (sort === 'percent_asc') return getGameCompletionPercent(a) - getGameCompletionPercent(b) || (Number(a.playtime_hours || 0) - Number(b.playtime_hours || 0));
+    if (sort === 'ach_total_desc') return Number(b.achievements_total || 0) - Number(a.achievements_total || 0);
+    if (sort === 'closest_platinum') {
+      const aMiss = a.is_platinum || Number(a.achievements_total || 0) === 0 ? Infinity : getMissingAchievementsCount(a);
+      const bMiss = b.is_platinum || Number(b.achievements_total || 0) === 0 ? Infinity : getMissingAchievementsCount(b);
+      return aMiss - bMiss || (Number(a.playtime_hours || 0) - Number(b.playtime_hours || 0));
+    }
+    if (sort === 'eta_asc') {
+      const aEst = getEffectiveEstimate(a);
+      const bEst = getEffectiveEstimate(b);
+      const aVal = aEst.status === 'ok' ? Number(aEst.hours) : Infinity;
+      const bVal = bEst.status === 'ok' ? Number(bEst.hours) : Infinity;
+      return aVal - bVal;
+    }
+    if (sort === 'ratio_asc') {
+      const aEst = getEffectiveEstimate(a);
+      const bEst = getEffectiveEstimate(b);
+      const aMiss = Math.max(1, getMissingAchievementsCount(a));
+      const bMiss = Math.max(1, getMissingAchievementsCount(b));
+      const aRat = aEst.status === 'ok' ? Number(aEst.hours) / aMiss : Infinity;
+      const bRat = bEst.status === 'ok' ? Number(bEst.hours) / bMiss : Infinity;
+      return aRat - bRat;
+    }
+    if (sort === 'last_ach_desc') {
+      const aTime = a.last_achievement_at ? new Date(a.last_achievement_at).getTime() : 0;
+      const bTime = b.last_achievement_at ? new Date(b.last_achievement_at).getTime() : 0;
+      return bTime - aTime;
+    }
     return Number(b.playtime_hours || 0) - Number(a.playtime_hours || 0);
   });
+
+  const counterEl = document.getElementById('library-visible-counter');
+  if (counterEl) {
+    counterEl.textContent = `Zobrazeno ${list.length} z ${baseList.length}`;
+  }
 
   updateListSummaryBanner(list);
 
@@ -454,7 +679,6 @@ async function runBulkEstimateRefresh(games, { statusElId, btnIds = [], labelDon
     }
   }
 }
-
 
 export async function handleRefreshAllEstimates() {
   await runBulkEstimateRefresh(state.userGames, {
@@ -678,3 +902,8 @@ export async function handleSaveGameNote(e) {
 window.loadUserData = loadUserData;
 window.handleRefreshAllEstimates = handleRefreshAllEstimates;
 window.handleRefreshWishlistEstimates = handleRefreshWishlistEstimates;
+window.setPlatinumFilterMode = setPlatinumFilterMode;
+window.setProgressFilterMode = setProgressFilterMode;
+window.setEstimateFilterMode = setEstimateFilterMode;
+window.setMissingPreset = setMissingPreset;
+window.resetLibraryFilters = resetLibraryFilters;

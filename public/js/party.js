@@ -12,6 +12,8 @@ let sharedListGames = [];
 let partyMemberGames = [];
 let isRecalculatingSharedAi = false;
 let refreshingMemberUserId = null;
+let partyGameFilter = 'all'; // 'all' | 'no_platinum' | 'started_by_any'
+let partyGameSort = 'order';   // 'order' | 'eta_asc' | 'name' | 'status'
 
 function sanitizeImageUrl(url, fallbackUrl) {
   const trimmed = (url || '').trim();
@@ -64,6 +66,60 @@ async function ensureValidSession() {
     return null;
   }
   return session;
+}
+
+function getSharedGameMetrics(item) {
+  const safeAppId = Number(item.app_id) || 0;
+  let anyPlatinum = false;
+  let anyStarted = false;
+  let totalRemainingHours = 0;
+  let hasAnyEst = false;
+
+  partyMembers.forEach(member => {
+    const mGame = partyMemberGames.find(g => g.user_id === member.id && Number(g.app_id) === safeAppId);
+    if (!mGame) return;
+    if (mGame.is_platinum) anyPlatinum = true;
+    if (Number(mGame.achievements_unlocked || 0) > 0 || Number(mGame.playtime_hours || 0) > 0) {
+      anyStarted = true;
+    }
+    if (!mGame.is_platinum) {
+      const est = getEffectiveEstimate(mGame, member.id);
+      if (est.status === 'ok' && Number.isFinite(est.hours)) {
+        totalRemainingHours += est.hours;
+        hasAnyEst = true;
+      }
+    }
+  });
+
+  return {
+    anyPlatinum,
+    anyStarted,
+    totalRemainingHours: hasAnyEst ? totalRemainingHours : Infinity
+  };
+}
+
+function syncPartyToolbarUI() {
+  document.querySelectorAll('.party-filter-btn').forEach(btn => {
+    const active = btn.dataset.partyFilter === partyGameFilter;
+    btn.className = active
+      ? 'party-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+      : 'party-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-steam-surface text-slate-300 border border-steam-border hover:text-white cursor-pointer';
+  });
+
+  const sortSelect = document.getElementById('shared-games-sort');
+  if (sortSelect) sortSelect.value = partyGameSort;
+}
+
+export function setPartyGameFilter(filterMode) {
+  partyGameFilter = filterMode || 'all';
+  syncPartyToolbarUI();
+  renderSharedListGames();
+}
+
+export function setPartyGameSort(sortMode) {
+  partyGameSort = sortMode || 'order';
+  syncPartyToolbarUI();
+  renderSharedListGames();
 }
 
 export async function loadPartiesData() {
@@ -187,6 +243,7 @@ async function loadActivePartyDetails() {
   await loadAiEstimates();
   renderPartyMembers();
   renderSharedListsTabs();
+  syncPartyToolbarUI();
   await loadSharedListGames();
 }
 
@@ -606,16 +663,19 @@ export async function selectSharedList(listId) {
 function renderSharedListsTabs() {
   const container = document.getElementById('shared-lists-tabs');
   const addGameBar = document.getElementById('shared-add-game-bar');
+  const toolbar = document.getElementById('shared-games-toolbar');
   if (!container) return;
 
   if (sharedLists.length === 0) {
     container.innerHTML = '<span class="text-xs text-slate-400">Zatím žádný sdílený seznam. Vytvořte první výše!</span>';
     addGameBar.classList.add('hidden');
+    toolbar?.classList.add('hidden');
     document.getElementById('shared-games-list').innerHTML = '';
     return;
   }
 
   addGameBar.classList.remove('hidden');
+  toolbar?.classList.remove('hidden');
 
   const selectEl = document.getElementById('shared-game-select');
   const uniqueGamesMap = new Map();
@@ -867,9 +927,31 @@ function buildSharedListSummaryHtml() {
 
 function renderSharedListGames() {
   const container = document.getElementById('shared-games-list');
+  const counterEl = document.getElementById('shared-games-counter');
+
   if (sharedListGames.length === 0) {
+    if (counterEl) counterEl.textContent = '';
     container.innerHTML = '<div class="text-center py-10 text-xs text-slate-400 bg-steam-bg/50 rounded-xl border border-dashed border-steam-border">V tomto sdíleném seznamu zatím nejsou žádné hry. Přidejte první hru výše!</div>';
     return;
+  }
+
+  let filteredGames = [...sharedListGames];
+  if (partyGameFilter === 'no_platinum') {
+    filteredGames = filteredGames.filter(item => !getSharedGameMetrics(item).anyPlatinum);
+  } else if (partyGameFilter === 'started_by_any') {
+    filteredGames = filteredGames.filter(item => getSharedGameMetrics(item).anyStarted);
+  }
+
+  if (partyGameSort === 'eta_asc') {
+    filteredGames.sort((a, b) => getSharedGameMetrics(a).totalRemainingHours - getSharedGameMetrics(b).totalRemainingHours);
+  } else if (partyGameSort === 'name') {
+    filteredGames.sort((a, b) => (a.game_name || '').localeCompare(b.game_name || '', 'cs'));
+  } else if (partyGameSort === 'status') {
+    filteredGames.sort((a, b) => (a.status || '').localeCompare(b.status || '', 'cs'));
+  }
+
+  if (counterEl) {
+    counterEl.textContent = `Zobrazeno ${filteredGames.length} z ${sharedListGames.length}`;
   }
 
   const currentUserId = state.currentUser?.id;
@@ -881,7 +963,12 @@ function renderSharedListGames() {
 
   const summaryHtml = buildSharedListSummaryHtml();
 
-  const cardsHtml = sharedListGames.map(item => {
+  if (filteredGames.length === 0) {
+    container.innerHTML = summaryHtml + '<div class="text-center py-8 text-xs text-slate-400 bg-steam-bg/50 rounded-xl border border-dashed border-steam-border">Žádná hra neodpovídá zvolenému filtru.</div>';
+    return;
+  }
+
+  const cardsHtml = filteredGames.map(item => {
     const safeAppId = Number(item.app_id) || 0;
     const headerImg = `https://cdn.akamai.steamstatic.com/steam/apps/${safeAppId}/header.jpg`;
 
@@ -979,6 +1066,8 @@ function renderSharedListGames() {
 window.refreshMemberAchievements = refreshMemberAchievements;
 window.refreshAllMembersInSharedList = refreshAllMembersInSharedList;
 window.recalculateSharedListAiEstimates = recalculateSharedListAiEstimates;
+window.setPartyGameFilter = setPartyGameFilter;
+window.setPartyGameSort = setPartyGameSort;
 
 export const loadPartiesAndWorkspace = loadPartiesData;
 export const handleInvitePlayer = addPlayerToParty;
