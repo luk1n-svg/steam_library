@@ -152,6 +152,7 @@ export function renderDetailAchievements(achievements) {
   const query = (document.getElementById('detail-ach-search')?.value || '').trim().toLowerCase();
 
   let items = Array.isArray(achievements) ? [...achievements] : [];
+  const totalBeforeFilter = items.length;
 
   if (filterMode === 'unlocked') {
     items = items.filter(a => Boolean(a.achieved ?? a.unlocked));
@@ -168,8 +169,12 @@ export function renderDetailAchievements(achievements) {
   }
 
   if (items.length === 0) {
+    const hasActiveFilter = filterMode !== 'all' || Boolean(query);
+    const message = totalBeforeFilter > 0 && hasActiveFilter
+      ? 'Žádné achievementy neodpovídají filtru.'
+      : 'Detailní seznam achievementů není z API /api/steam-achievements k dispozici (vrací se jen souhrnné počty).';
     listEl.innerHTML =
-      '<div class="p-5 text-center text-xs text-slate-400 bg-steam-bg/60 border border-steam-border rounded-xl">Žádné achievementy neodpovídají filtru.</div>';
+      `<div class="p-5 text-center text-xs text-slate-400 bg-steam-bg/60 border border-steam-border rounded-xl">${escapeHtml(message)}</div>`;
     return;
   }
 
