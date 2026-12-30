@@ -154,3 +154,19 @@ window.addEventListener('DOMContentLoaded', async () => {
     await loadUserData();
   }
 });
+
+import {
+  openGameDetailModal,
+  closeGameDetailModal,
+  refreshGameAchievements,
+  filterDetailAchievements,
+  handleSaveDetailCustomHours
+} from './gameDetail.js';
+import { handleImgError } from './state.js';
+
+window.openGameDetailModal = openGameDetailModal;
+window.closeGameDetailModal = closeGameDetailModal;
+window.refreshGameAchievements = refreshGameAchievements;
+window.filterDetailAchievements = filterDetailAchievements;
+window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
+window.handleImgError = handleImgError;
