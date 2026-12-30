@@ -309,7 +309,7 @@ export default {
       }
     }
 
-    // 3. ENDPOINT: Živé vyhledávání (Tavily) + Cloudflare Workers AI (zdarma)
+    // 3. ENDPOINT: Živé vyhledávání (Tavily) + Cloudflare Workers AI
     if (url.pathname === "/api/estimate-platinum" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -338,7 +338,6 @@ export default {
           customQuery ||
           `"${gameName}" howlongtobeat completionist OR trueachievements OR psnprofiles hours to 100%`;
 
-        // 1. Krok: Stažení reálných výsledků z Tavily
         const tavilyRes = await fetch("https://api.tavily.com/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -346,7 +345,7 @@ export default {
             api_key: tavilyKey,
             query: searchQuery,
             search_depth: "basic",
-            max_results: 5,
+            max_results: 3,
             include_answer: false
           }),
         });
@@ -363,31 +362,25 @@ export default {
         const results = Array.isArray(tavilyData?.results) ? tavilyData.results : [];
 
         const contextText = results
-          .map((r, i) => `[${i + 1}] Title: ${r.title}\nURL: ${r.url}\nSnippet: ${r.content}`)
+          .map((r, i) => `[${i + 1}] ${r.title} | ${r.url}\n${String(r.content || "").slice(0, 450)}`)
           .join("\n\n");
 
         const groundingSources = results
           .map(r => r.url)
           .filter(Boolean)
-          .slice(0, 5);
+          .slice(0, 3);
 
-        // 2. Krok: Extrakce času přes bezplatné Cloudflare Workers AI s fallbackem na aktuální modely
         const systemPrompt = [
-          `You are a precise data extraction assistant.`,
-          `From the provided web search snippets, extract the real completionist / 100% achievements / Platinum Trophy playtime in hours for the game "${gameName}".`,
-          `Prioritize HowLongToBeat "Completionist", TrueAchievements, PSNProfiles, or Steam completion guides.`,
-          `Ignore "Main Story" and "Main + Extras". If only a range is reported (e.g. "40-50 hours"), use its midpoint rounded to 0.5h (e.g. 45).`,
-          `If no reliable completionist/100% number is present in the snippets, set hours to null. Never invent a default fallback number.`,
-          `Respond with ONLY valid JSON without markdown code fences or extra text:`,
-          `{"source":"...","range_found":"...","hours":number|null,"note":"..."}`
+          `Extract completionist / 100% achievements / Platinum hours for "${gameName}" from snippets.`,
+          `Prefer HowLongToBeat Completionist, TrueAchievements, PSNProfiles. Ignore Main Story.`,
+          `If only a range is given, use its midpoint rounded to 0.5h. If unknown, use null.`,
+          `Reply ONLY with JSON: {"source":"...","range_found":"...","hours":number|null,"note":"..."}`
         ].join("\n");
 
         const candidateModels = [
           String(env.WORKERS_AI_MODEL || "").trim(),
-          "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
           "@cf/meta/llama-3.1-8b-instruct-fast",
-          "@cf/mistral/mistral-small-3.1-24b-instruct",
-          "@cf/google/gemma-3-12b-it",
+          "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
         let aiResponse = null;
@@ -396,7 +389,7 @@ export default {
 
         const aiMessages = [
           { role: "system", content: systemPrompt },
-          { role: "user", content: `Game: ${gameName}\n\nSearch snippets:\n${contextText}` }
+          { role: "user", content: `Game: ${gameName}\n\n${contextText}` }
         ];
 
         for (const modelName of candidateModels) {
@@ -405,12 +398,14 @@ export default {
               aiResponse = await env.AI.run(modelName, {
                 messages: aiMessages,
                 temperature: 0.1,
+                max_tokens: 220,
                 response_format: { type: "json_object" },
               });
             } catch (_) {
               aiResponse = await env.AI.run(modelName, {
                 messages: aiMessages,
                 temperature: 0.1,
+                max_tokens: 220,
               });
             }
             usedModel = modelName;
@@ -418,10 +413,6 @@ export default {
           } catch (err) {
             const msg = String(err?.message || err || "Unknown AI error");
             attemptedErrors.push(`${modelName}: ${msg}`);
-            const isDeprecatedOrMissing = /5028|deprecated|404|not found|410|no longer available/i.test(msg);
-            if (!isDeprecatedOrMissing && modelName !== candidateModels[candidateModels.length - 1]) {
-              continue;
-            }
           }
         }
 

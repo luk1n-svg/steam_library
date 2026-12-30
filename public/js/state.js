@@ -51,6 +51,7 @@ export function escapeHtml(str) {
 
 export function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
+  if (!container) return;
   const toast = document.createElement('div');
   const colors = {
     success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
@@ -289,31 +290,9 @@ export async function fetchAiEstimateForGame(appId, gameName, { force = false } 
   }
 }
 
-export async function prefetchAiEstimates(games, { concurrency = 3, onProgress } = {}) {
-  const localMeta = readLocalAiMeta();
-  const queue = (games || []).filter(g => {
-    if (!g || g.is_platinum) return false;
-    const appId = Number(g.app_id);
-    if (state.pendingAiAppIds?.has(appId)) return false;
-    const meta = state.aiEstimateMeta?.[appId] || localMeta[appId];
-    const hasCurrentVersion = Boolean(state.aiEstimates?.[appId]) && meta?.version === AI_ESTIMATE_CACHE_VERSION;
-    return !hasCurrentVersion;
-  });
-  if (queue.length === 0) return;
-
-  let index = 0;
-  async function worker() {
-    while (index < queue.length) {
-      const game = queue[index++];
-      const hours = await fetchAiEstimateForGame(game.app_id, game.name, { force: true }).catch(() => null);
-      if (hours && typeof onProgress === 'function') {
-        onProgress(game, hours);
-      }
-    }
-  }
-
-  const runners = Array.from({ length: Math.min(concurrency, queue.length) }, () => worker());
-  await Promise.all(runners);
+// Automatické hromadné přednačítání vypnuto kvůli šetření denní kvóty Workers AI.
+export async function prefetchAiEstimates(_games, _options = {}) {
+  return;
 }
 
 export function estimateRemainingHours(game) {
