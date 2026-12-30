@@ -184,6 +184,9 @@ window.filterDetailAchievements = filterDetailAchievements;
 window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
 window.recalculateGameEstimate = recalculateGameEstimate;
 window.handleImgError = handleImgError;
+window.refreshAllMembersInSharedList = refreshAllMembersInSharedList;
+window.syncFriendLibrary = syncFriendLibrary;
+
 
 window.addEventListener('DOMContentLoaded', async () => {
   if (window.location.search === '?') {

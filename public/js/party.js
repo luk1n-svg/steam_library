@@ -1071,3 +1071,35 @@ export const loadPartiesAndWorkspace = loadPartiesData;
 export const handleInvitePlayer = addPlayerToParty;
 export const handleUpdateSharedItem = updateSharedGameField;
 export const handleDeleteSharedItem = removeSharedGame;
+
+export async function syncFriendLibrary(targetUserId) {
+  const session = await ensureValidSession();
+  if (!session?.access_token) return;
+
+  const listAppIds = [...new Set(sharedListGames.map(g => Number(g.app_id)).filter(Boolean))];
+  showToast('Synchronizuji knihovnu a achievementy hráče...', 'info');
+
+  try {
+    const res = await fetch('/api/sync-friend-library', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({ targetUserId, appIds: listAppIds })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `Chyba (${res.status})`);
+
+    await loadActivePartyDetails();
+    showToast(
+      `Synchronizováno ${data.gamesUpdated || 0} her (${data.achievementsUpdated || 0} s achievementy).`,
+      'success'
+    );
+  } catch (err) {
+    showToast(err?.message || 'Nepodařilo se synchronizovat knihovnu.', 'error');
+  }
+}
+
+window.syncFriendLibrary = syncFriendLibrary;
