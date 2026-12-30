@@ -3,7 +3,8 @@ import {
   state,
   escapeHtml,
   showToast,
-  fetchAiEstimateForGame
+  fetchAiEstimateForGame,
+  handleImgError
 } from './state.js';
 import { getActiveSession } from './auth.js';
 import {
@@ -47,6 +48,52 @@ function formatDateCs(isoValue) {
     month: '2-digit',
     year: 'numeric'
   });
+}
+
+function ensureEstimateButton() {
+  const input = document.getElementById('detail-custom-hours-input');
+  if (!input || document.getElementById('detail-calc-estimate-btn')) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'detail-calc-estimate-btn';
+  btn.type = 'button';
+  btn.textContent = '⏱ Vypočítat čas';
+  btn.className =
+    'px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/40 shrink-0';
+  btn.addEventListener('click', () => {
+    void recalculateGameEstimate();
+  });
+
+  input.parentElement?.appendChild(btn);
+}
+
+function extractAchievementsPayload(data, appId) {
+  if (Array.isArray(data)) return { achievements: data, entry: null };
+
+  const entry = Array.isArray(data?.results)
+    ? data.results.find(r => Number(r.app_id ?? r.appId) === appId) || data.results[0]
+    : data;
+
+  const achievements = Array.isArray(entry?.achievements)
+    ? entry.achievements
+    : Array.isArray(data?.achievements)
+      ? data.achievements
+      : [];
+
+  return { achievements, entry };
+}
+
+function getCachedAchievements(game, appId) {
+  const fromState = state.achievementsByApp?.[appId];
+  if (Array.isArray(fromState) && fromState.length > 0) return fromState;
+
+  if (Array.isArray(game?.achievements) && game.achievements.length > 0) {
+    return game.achievements;
+  }
+  if (Array.isArray(game?.achievements_cache) && game.achievements_cache.length > 0) {
+    return game.achievements_cache;
+  }
+  return [];
 }
 
 function syncDetailStats(game) {
@@ -113,7 +160,8 @@ export function renderDetailAchievements(achievements) {
   }
 
   if (items.length === 0) {
-    listEl.innerHTML = '<div class="p-5 text-center text-xs text-slate-400 bg-steam-bg/60 border border-steam-border rounded-xl">Žádné achievementy neodpovídají filtru.</div>';
+    listEl.innerHTML =
+      '<div class="p-5 text-center text-xs text-slate-400 bg-steam-bg/60 border border-steam-border rounded-xl">Žádné achievementy neodpovídají filtru.</div>';
     return;
   }
 
@@ -162,7 +210,6 @@ export async function openGameDetailModal(appId) {
   if (!game) return;
 
   activeDetailAppId = safeAppId;
-  currentDetailAchievements = [];
 
   const modal = document.getElementById('game-detail-modal');
   const banner = document.getElementById('detail-banner-img');
@@ -182,9 +229,21 @@ export async function openGameDetailModal(appId) {
   if (searchEl) searchEl.value = '';
 
   syncDetailStats(game);
+  ensureEstimateButton();
 
-  document.getElementById('detail-achievements-list').innerHTML =
-    '<div class="p-6 text-center text-xs text-slate-400">Klikni na „↻ Obnovit achievementy“ pro načtení detailního seznamu ze Steamu.</div>';
+  const cached = getCachedAchievements(game, safeAppId);
+  currentDetailAchievements = cached;
+
+  if (cached.length > 0) {
+    renderDetailAchievements(currentDetailAchievements);
+  } else if (Number(game.achievements_total || 0) > 0 && resolveSteamId()) {
+    modal?.classList.remove('hidden');
+    await refreshGameAchievements();
+    return;
+  } else {
+    document.getElementById('detail-achievements-list').innerHTML =
+      '<div class="p-6 text-center text-xs text-slate-400">Klikni na „↻ Obnovit achievementy“ pro načtení detailního seznamu ze Steamu.</div>';
+  }
 
   modal?.classList.remove('hidden');
 
@@ -242,13 +301,16 @@ export async function refreshGameAchievements() {
     }
 
     const data = await res.json();
-    const entry = Array.isArray(data.results)
-      ? data.results.find(r => Number(r.app_id) === appId) || data.results[0]
-      : data;
+    const { achievements, entry } = extractAchievementsPayload(data, appId);
 
     if (entry) {
-      const total = Number(entry.achievements_total ?? game.achievements_total ?? 0);
-      const unlocked = Number(entry.achievements_unlocked ?? game.achievements_unlocked ?? 0);
+      const total = Number(entry.achievements_total ?? achievements.length ?? game.achievements_total ?? 0);
+      const unlocked = Number(
+        entry.achievements_unlocked ??
+        achievements.filter(a => Boolean(a.achieved ?? a.unlocked)).length ??
+        game.achievements_unlocked ??
+        0
+      );
       const lastAch = entry.last_achievement_at || game.last_achievement_at || null;
       const isPlatinum = Boolean(game.is_platinum || (total > 0 && unlocked >= total));
 
@@ -270,9 +332,11 @@ export async function refreshGameAchievements() {
           .eq('user_id', session.user.id)
           .eq('app_id', appId);
       }
-
-      currentDetailAchievements = Array.isArray(entry.achievements) ? entry.achievements : [];
     }
+
+    currentDetailAchievements = achievements;
+    if (!state.achievementsByApp) state.achievementsByApp = {};
+    state.achievementsByApp[appId] = achievements;
 
     syncDetailStats(game);
     renderDetailAchievements(currentDetailAchievements);
@@ -289,6 +353,40 @@ export async function refreshGameAchievements() {
     if (btn) {
       btn.disabled = false;
       btn.textContent = '↻ Obnovit achievementy';
+    }
+  }
+}
+
+export async function recalculateGameEstimate() {
+  if (!activeDetailAppId) return;
+  const appId = Number(activeDetailAppId);
+  const game = state.userGames.find(g => Number(g.app_id) === appId);
+  if (!game) return;
+
+  const btn = document.getElementById('detail-calc-estimate-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏱ Počítám...';
+  }
+
+  try {
+    const hours = await fetchAiEstimateForGame(appId, game.name || `App ${appId}`, { force: true });
+    if (state.aiEstimates && hours != null) {
+      state.aiEstimates[appId] = hours;
+    }
+    syncDetailStats(game);
+    updateStats();
+    renderGames();
+    showToast(
+      hours != null ? `Odhad aktualizován: ${hours} h.` : 'Odhad se nepodařilo spočítat.',
+      hours != null ? 'success' : 'error'
+    );
+  } catch (err) {
+    showToast(err?.message || 'Chyba při výpočtu odhadu.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '⏱ Vypočítat čas';
     }
   }
 }

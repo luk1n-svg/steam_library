@@ -42,7 +42,15 @@ import {
   setPartyGameSort
 } from './party.js';
 import { renderReplayView, setReplayPeriod, setRadarMetric, syncReplayGenres, saveReplaySnapshot } from './replay.js';
-import './state.js';
+import {
+  openGameDetailModal,
+  closeGameDetailModal,
+  refreshGameAchievements,
+  filterDetailAchievements,
+  handleSaveDetailCustomHours,
+  recalculateGameEstimate
+} from './gameDetail.js';
+import { handleImgError } from './state.js';
 
 export function switchPage(pageName) {
   const libView = document.getElementById('library-view');
@@ -147,6 +155,14 @@ window.handleDeleteSharedItem = handleDeleteSharedItem;
 window.setPartyGameFilter = setPartyGameFilter;
 window.setPartyGameSort = setPartyGameSort;
 
+window.openGameDetailModal = openGameDetailModal;
+window.closeGameDetailModal = closeGameDetailModal;
+window.refreshGameAchievements = refreshGameAchievements;
+window.filterDetailAchievements = filterDetailAchievements;
+window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
+window.recalculateGameEstimate = recalculateGameEstimate;
+window.handleImgError = handleImgError;
+
 window.addEventListener('DOMContentLoaded', async () => {
   await initAuth();
   const appScreen = document.getElementById('app-screen');
@@ -154,19 +170,3 @@ window.addEventListener('DOMContentLoaded', async () => {
     await loadUserData();
   }
 });
-
-import {
-  openGameDetailModal,
-  closeGameDetailModal,
-  refreshGameAchievements,
-  filterDetailAchievements,
-  handleSaveDetailCustomHours
-} from './gameDetail.js';
-import { handleImgError } from './state.js';
-
-window.openGameDetailModal = openGameDetailModal;
-window.closeGameDetailModal = closeGameDetailModal;
-window.refreshGameAchievements = refreshGameAchievements;
-window.filterDetailAchievements = filterDetailAchievements;
-window.handleSaveDetailCustomHours = handleSaveDetailCustomHours;
-window.handleImgError = handleImgError;
