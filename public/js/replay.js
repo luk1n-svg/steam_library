@@ -6,7 +6,7 @@ const MAX_YEAR = new Date().getFullYear();
 
 let selectedYear = String(MAX_YEAR);
 let focusedAppId = null;
-let unlocksByAppId = new Map(); // app_id -> Array<ISO timestamp string>
+let unlocksByAppId = new Map(); // app_id -> Array<ISO string | number>
 
 function populateYearSelect() {
   const select = document.getElementById('replay-year-select');
@@ -20,19 +20,36 @@ function populateYearSelect() {
     .join('');
 }
 
-function getGameUnlockTimestamps(game) {
+function normalizeTimestamp(val) {
+  if (!val) return null;
+  if (typeof val === 'number') {
+    // Steam Unix timestamp v sekundách vs. milisekundy
+    const ms = val < 1e12 ? val * 1000 : val;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function getGameUnlockDates(game) {
   const appId = Number(game.app_id);
-  const fromCache = unlocksByAppId.get(appId);
-  if (Array.isArray(fromCache) && fromCache.length > 0) return fromCache;
+  const rawList = [
+    ...(unlocksByAppId.get(appId) || []),
+    ...(Array.isArray(state.achievementUnlocksByAppId?.[appId]) ? state.achievementUnlocksByAppId[appId] : []),
+    ...(Array.isArray(game.unlock_timestamps) ? game.unlock_timestamps : []),
+    ...(Array.isArray(game.achievement_unlock_times) ? game.achievement_unlock_times : [])
+  ];
 
-  const fromState = state.achievementUnlocksByAppId?.[appId];
-  if (Array.isArray(fromState) && fromState.length > 0) return fromState;
+  const dates = rawList
+    .map(normalizeTimestamp)
+    .filter(Boolean);
 
-  return [];
+  return dates;
 }
 
 function getGameYearStats(game, year) {
-  const timestamps = getGameUnlockTimestamps(game);
+  const dates = getGameUnlockDates(game);
   const hrs = Number(game.playtime_hours || 0);
   const totalAch = Number(game.achievements_total ?? game.achievements_unlocked ?? 0);
   const unlockedAch = Number(game.achievements_unlocked || 0);
@@ -40,37 +57,27 @@ function getGameYearStats(game, year) {
 
   let yearUnlocks = 0;
   let lastUnlockInYear = null;
+  let usedFallback = false;
 
-  if (timestamps.length > 0) {
-    for (const ts of timestamps) {
-      const d = new Date(ts);
-      if (Number.isNaN(d.getTime())) continue;
+  if (dates.length > 0) {
+    for (const d of dates) {
       if (d.getFullYear() === year) {
         yearUnlocks += 1;
         if (!lastUnlockInYear || d > lastUnlockInYear) lastUnlockInYear = d;
       }
     }
-  } else if (game.last_achievement_at) {
-    const d = new Date(game.last_achievement_at);
-    if (!Number.isNaN(d.getTime()) && d.getFullYear() === year) {
-      yearUnlocks = unlockedAch > 0 ? 1 : 0;
-      lastUnlockInYear = d;
+  } else {
+    const fallbackDate = normalizeTimestamp(game.last_achievement_at);
+    if (fallbackDate && fallbackDate.getFullYear() === year && unlockedAch > 0) {
+      yearUnlocks = 1;
+      lastUnlockInYear = fallbackDate;
+      usedFallback = true;
     }
-  } else if (year === MAX_YEAR && hrs >= 0.5 && unlockedAch > 0) {
-    yearUnlocks = 1;
   }
 
-  let latestAchievementDate = null;
-  if (timestamps.length > 0) {
-    const sorted = [...timestamps]
-      .map(t => new Date(t))
-      .filter(d => !Number.isNaN(d.getTime()))
-      .sort((a, b) => b - a);
-    latestAchievementDate = sorted[0] || null;
-  } else if (game.last_achievement_at) {
-    const d = new Date(game.last_achievement_at);
-    if (!Number.isNaN(d.getTime())) latestAchievementDate = d;
-  }
+  const allSortedDates = [...dates].sort((a, b) => b - a);
+  const latestAchievementDate =
+    allSortedDates[0] || normalizeTimestamp(game.last_achievement_at) || null;
 
   const earnedPlatinumInYear =
     isPlatinum &&
@@ -85,6 +92,7 @@ function getGameYearStats(game, year) {
     totalAch,
     isPlatinum,
     yearUnlocks,
+    usedFallback,
     lastUnlockInYear,
     latestAchievementDate,
     earnedPlatinumInYear
@@ -93,18 +101,14 @@ function getGameYearStats(game, year) {
 
 async function loadUnlockTimestampsForGames(games) {
   const appIds = games.map(g => Number(g.app_id)).filter(Boolean);
-  if (appIds.length === 0) {
-    unlocksByAppId = new Map();
-    return;
-  }
+  unlocksByAppId = new Map();
+  if (appIds.length === 0) return;
 
   const session = await getActiveSession();
   const userId = session?.user?.id || state.currentUser?.id;
   if (!userId) return;
 
-  const map = new Map();
   const chunkSize = 150;
-
   for (let i = 0; i < appIds.length; i += chunkSize) {
     const chunk = appIds.slice(i, i + chunkSize);
     const { data, error } = await supabaseClient
@@ -118,12 +122,10 @@ async function loadUnlockTimestampsForGames(games) {
 
     for (const row of data || []) {
       const id = Number(row.app_id);
-      if (!map.has(id)) map.set(id, []);
-      map.get(id).push(row.unlocked_at);
+      if (!unlocksByAppId.has(id)) unlocksByAppId.set(id, []);
+      unlocksByAppId.get(id).push(row.unlocked_at);
     }
   }
-
-  unlocksByAppId = map;
 }
 
 export async function syncReplayAchievementDates() {
@@ -134,7 +136,11 @@ export async function syncReplayAchievementDates() {
   }
 
   const btn = document.getElementById('replay-sync-unlocks-btn');
-  const targets = state.userGames.filter(g => Number(g.achievements_unlocked || 0) > 0).slice(0, 40);
+  const targets = state.userGames
+    .filter(g => Number(g.achievements_unlocked || 0) > 0)
+    .sort((a, b) => Number(b.achievements_unlocked || 0) - Number(a.achievements_unlocked || 0))
+    .slice(0, 50);
+
   if (targets.length === 0) {
     showToast('V knihovně nejsou žádné hry se splněnými achievementy.', 'info');
     return;
@@ -151,23 +157,31 @@ export async function syncReplayAchievementDates() {
       const game = targets[i];
       const res = await fetch(`/api/steam-achievements?appId=${encodeURIComponent(game.app_id)}`);
       if (!res.ok) continue;
-      const payload = await res.json();
-      const achievements = Array.isArray(payload.achievements) ? payload.achievements : [];
 
-      const rows = achievements
-        .filter(a => a.unlocked && a.unlocktime)
-        .map(a => ({
-          user_id: session.user.id,
-          app_id: Number(game.app_id),
-          api_name: String(a.apiname || a.name || ''),
-          unlocked_at: new Date(Number(a.unlocktime) * 1000).toISOString()
-        }));
+      const payload = await res.json();
+      const rawAch = Array.isArray(payload.achievements)
+        ? payload.achievements
+        : (Array.isArray(payload.playerstats?.achievements) ? payload.playerstats.achievements : []);
+
+      const rows = rawAch
+        .filter(a => Number(a.achieved ?? (a.unlocked ? 1 : 0)) === 1 && (a.unlocktime || a.unlocked_at))
+        .map(a => {
+          const dt = normalizeTimestamp(a.unlocktime || a.unlocked_at);
+          if (!dt) return null;
+          return {
+            user_id: session.user.id,
+            app_id: Number(game.app_id),
+            api_name: String(a.apiname || a.api_name || a.name || ''),
+            unlocked_at: dt.toISOString()
+          };
+        })
+        .filter(Boolean);
 
       if (rows.length > 0) {
-        await supabaseClient
+        const { error } = await supabaseClient
           .from('game_achievement_unlocks')
           .upsert(rows, { onConflict: 'user_id,app_id,api_name' });
-        savedRows += rows.length;
+        if (!error) savedRows += rows.length;
       }
 
       if (btn) btn.textContent = `Načítám (${i + 1}/${targets.length})...`;
@@ -197,7 +211,7 @@ function renderLargeBarChart(rows) {
   const chartRows = rows.slice(0, 20);
   const barWidth = 44;
   const gap = 18;
-  const leftPad = 42;
+  const leftPad = 46;
   const topPad = 24;
   const bottomPad = 86;
   const plotHeight = 260;
@@ -223,12 +237,13 @@ function renderLargeBarChart(rows) {
     const fill = isFocused ? '#fbbf24' : (row.isPlatinum ? '#34d399' : '#38bdf8');
     const opacity = focusedAppId && !isFocused ? '0.45' : '1';
     const shortLabel = row.name.length > 14 ? `${row.name.slice(0, 13)}…` : row.name;
+    const valueLabel = row.usedFallback ? `~${row.yearUnlocks}` : String(row.yearUnlocks);
 
     return `
       <g class="cursor-pointer" opacity="${opacity}" onclick="focusReplayGame(${row.appId})">
         <title>${escapeHtml(row.name)} — ${row.yearUnlocks} ach. v roce, ${row.hours.toFixed(1)} h</title>
         <rect x="${x}" y="${y}" width="${barWidth}" height="${h}" rx="6" fill="${fill}" />
-        <text x="${x + barWidth / 2}" y="${y - 6}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">${row.yearUnlocks}</text>
+        <text x="${x + barWidth / 2}" y="${y - 6}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">${valueLabel}</text>
         <text x="${x + barWidth / 2}" y="${topPad + plotHeight + 16}" text-anchor="end" transform="rotate(-32 ${x + barWidth / 2} ${topPad + plotHeight + 16})" fill="#cbd5e1" font-size="11">${escapeHtml(shortLabel)}</text>
       </g>
     `;
@@ -267,9 +282,15 @@ export async function renderReplayView() {
   const totalYearAch = yearGames.reduce((sum, g) => sum + g.yearUnlocks, 0);
   const totalHours = yearGames.reduce((sum, g) => sum + g.hours, 0);
   const platHours = yearPlatinums.reduce((sum, g) => sum + g.hours, 0);
+  const fallbackCount = yearGames.filter(g => g.usedFallback).length;
 
-  document.getElementById('replay-year-subtitle').textContent =
-    `Přehled pro rok ${year} (zelené sloupce = 100 % hra, zlaté = vybraný sloupec)`;
+  const subtitleEl = document.getElementById('replay-year-subtitle');
+  if (subtitleEl) {
+    subtitleEl.textContent = fallbackCount > 0
+      ? `Přehled pro rok ${year} — u ${fallbackCount} her zatím chybí detailní časy (zobrazen jen poslední ach., klikni na „Načíst data achievementů“)`
+      : `Přehled pro rok ${year} — součet všech achievementů získaných v daném roce`;
+  }
+
   document.getElementById('replay-kpi-games').textContent = yearGames.length;
   document.getElementById('replay-kpi-year-ach').textContent = totalYearAch;
   document.getElementById('replay-kpi-hours').textContent = `${totalHours.toFixed(1)} h`;
@@ -297,8 +318,9 @@ export async function renderReplayView() {
           <td class="py-3 px-4 font-semibold text-white">
             ${escapeHtml(g.name)}
             ${g.isPlatinum ? '<span class="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">100 %</span>' : ''}
+            ${g.usedFallback ? '<span class="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-slate-700/70 text-slate-300">jen datum posledního</span>' : ''}
           </td>
-          <td class="py-3 px-4 text-center font-mono text-sky-400 font-bold">+${g.yearUnlocks}</td>
+          <td class="py-3 px-4 text-center font-mono text-sky-400 font-bold">${g.usedFallback ? '~' : '+'}${g.yearUnlocks}</td>
           <td class="py-3 px-4 text-center font-mono text-slate-300">${g.unlockedAch} / ${g.totalAch || '?'}</td>
           <td class="py-3 px-4 text-right font-mono text-emerald-400">${g.hours.toFixed(1)} h</td>
           <td class="py-3 px-4 text-right text-slate-400">${formatDateCs(g.lastUnlockInYear || g.latestAchievementDate)}</td>
