@@ -48,7 +48,13 @@ import {
   setPartyGameFilter,
   setPartyGameSort
 } from './party.js';
-import { renderReplayView, setReplayPeriod, setRadarMetric, syncReplayGenres, saveReplaySnapshot } from './replay.js';
+import {
+  renderReplayView,
+  setReplayYear,
+  focusReplayGame,
+  clearReplayFocusedGame,
+  syncReplayAchievementDates
+} from './replay.js';
 import {
   openGameDetailModal,
   closeGameDetailModal,
@@ -167,10 +173,11 @@ window.toggleAchievementSort = toggleAchievementSort;
 window.switchPage = switchPage;
 window.goHome = goHome;
 
-window.setReplayPeriod = setReplayPeriod;
-window.setRadarMetric = setRadarMetric;
-window.syncReplayGenres = syncReplayGenres;
-window.saveReplaySnapshot = saveReplaySnapshot;
+window.renderReplayView = renderReplayView;
+window.setReplayYear = setReplayYear;
+window.focusReplayGame = focusReplayGame;
+window.clearReplayFocusedGame = clearReplayFocusedGame;
+window.syncReplayAchievementDates = syncReplayAchievementDates;
 
 window.handleCreateParty = handleCreateParty;
 window.selectParty = selectParty;
@@ -196,7 +203,6 @@ window.recalculateGameEstimate = recalculateGameEstimate;
 window.handleImgError = handleImgError;
 window.refreshAllMembersInSharedList = refreshAllMembersInSharedList;
 window.syncFriendLibrary = syncFriendLibrary;
-
 
 window.addEventListener('DOMContentLoaded', async () => {
   if (window.location.search === '?') {
